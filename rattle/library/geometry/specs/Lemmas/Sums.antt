@@ -1,0 +1,142 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each rounded dot product is near to the exact one.
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ◌^◌
+from Rattle.geometry.specs use dot3, dot4
+from Rattle.geometry.specs.Errors use
+    IsNear, IsTame3, IsTame4, exact3, exact4, largest, size3, size4, tiny, unit
+from Rattle.geometry.types use vec3-Vec3 as Vec3, vec4-Vec4 as Vec4
+from RattleFloats.Proofs.ErrorFree use in_range
+from RattleFloats.Proofs.FloatOps use mul_add_val, mul_val
+from RattleFloats.Proofs.Rounding use fl_error
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, fl, val
+use RattleIeee.Arithmetic as F
+from RattleIeee.Float use Float, binary64
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use //_nonneg, ℚ_algebra
+from reals.Solver.Order use abs-≤, abs_nonneg, neg-≤-abs, ≤-abs
+from std.Path use subst, sym, ◌≡◌
+
+-- ---- The arithmetic, on any rationals
+
+-- x is at most e away from 0
+abbrev pub Within : ℚ → ℚ → Type 0
+Within x e = (x ≤ e) × (neg x ≤ e)
+
+pub within_abs : (x : ℚ) → Within x (abs x)
+within_abs x = (≤-abs ℚ_algebra x, neg-≤-abs ℚ_algebra x)
+
+pub near : (x e : ℚ) → Within x e → abs x ≤ e
+near x e (over, under) = abs-≤ ℚ_algebra x e over under
+
+pub within : (x e : ℚ) → abs x ≤ e → Within x e
+within x e small =
+    let (over, under) = within_abs x in
+    ( lin (over & small) (reify atom) unfold follows in tt
+    , lin (under & small) (reify atom) unfold follows in tt )
+
+pub unit_nonneg : 𝟘 ≤ unit
+unit_nonneg = //_nonneg 1 (2 ^ 53)
+
+pub tiny_nonneg : 𝟘 ≤ tiny
+tiny_nonneg = //_nonneg 1 (2 ^ 1075)
+
+pub unit_small : unit ≤ 1 // 1000
+unit_small = unfold computes in tt
+
+pub tiny_small : tiny ≤ 1 // 1000
+tiny_small = unfold computes in tt
+
+-- One more rounding, of a sum whose error so far is e.
+one_more : (u t T P e c d : ℚ)
+    → 𝟘 ≤ u → u ≤ 1 // 1000 → 𝟘 ≤ t → 𝟘 ≤ T → 𝟘 ≤ P → 𝟘 ≤ e → 𝟘 ≤ c
+    → e ≤ c * (u * T + t)
+    → c * (101 // 100) + 𝟙 ≤ d
+    → e + (u * (T + P + e) + t) ≤ d * (u * (T + P) + t)
+one_more u t T P e c d U small H T0 P0 e0 C E room =
+    let uP : 𝟘 ≤ u * P = lin (U ✕ P0) (reify atom) unfold follows in tt in
+    let X : 𝟘 ≤ u * (T + P) + t = lin (U ✕ T0 & uP & H) (reify atom) unfold follows in tt in
+    lin (E & small ✕ e0 & e0 & C ✕ uP & room ✕ X) (reify atom) unfold follows in tt
+
+rounded : (x bound : ℚ) → Within x bound → Within (fl binary64 x - x) (unit * bound + tiny)
+rounded x bound (over, under) =
+    let (above, below) = fl_error binary64 x in
+    let size = abs-≤ ℚ_algebra x bound over under in
+    let scaled = unit_nonneg ✕ size in
+    ( lin (above & scaled) (reify atom) unfold follows in tt
+    , lin (below & scaled) (reify atom) unfold follows in tt )
+
+larger : largest * nat 4 ≤ nat (2 ^ 1020)
+larger = unfold computes in tt
+
+least_largest : 𝟙 ≤ largest
+least_largest = unfold computes in tt
+
+reaches : (x size : ℚ) → size ≤ largest → Within x (size + size + 𝟙) → abs x ≤ nat (2 ^ 1020)
+reaches x size small (over, under) =
+    near x (nat (2 ^ 1020))
+      ( lin (over & small & larger & least_largest) (reify atom) unfold follows in tt
+      , lin (under & small & larger & least_largest) (reify atom) unfold follows in tt )
+
+-- An error of up to ten roundings is less than the size itself, and 1.
+slight : (c size : ℚ) → 𝟘 ≤ c → c ≤ nat 10 → 𝟘 ≤ size → c * (unit * size + tiny) ≤ size + 𝟙
+slight c size C few S =
+    let part : 𝟘 ≤ unit * size + tiny =
+        lin (unit_nonneg ✕ S & tiny_nonneg) (reify atom) unfold follows in tt in
+    lin (few ✕ part & unit_small ✕ S & S & tiny_small) (reify atom) unfold follows in tt
+
+-- ---- One rounded step
+
+pub product_near : (x y : Float) → IsFinite x → IsFinite y → abs (val x * val y) ≤ largest
+    → IsNear 𝟙 (abs (val x * val y)) (val x * val y) (F.mul binary64 x y)
+product_near x y X Y small =
+    let p = val x * val y in
+    let size = within_abs p in
+    let S = abs_nonneg ℚ_algebra p in
+    let (finite, value) = mul_val binary64 x y X Y (in_range p (reaches p (abs p) small
+          ( lin (size.0 & S) (reify atom) unfold follows in tt
+          , lin (size.1 & S) (reify atom) unfold follows in tt ))) in
+    let r = rounded p (abs p) size in
+    ( finite
+    , subst (λ v. abs (v - p) ≤ 𝟙 * (unit * abs p + tiny)) (sym value)
+        (near _ _
+          ( lin r.0 (reify atom) unfold follows in tt
+          , lin r.1 (reify atom) unfold follows in tt )) )
+
+pub fused_near : (c d : ℚ) (x y z : Float) (size exact : ℚ)
+    → 𝟘 ≤ c → c ≤ nat 10 → c * (101 // 100) + 𝟙 ≤ d
+    → IsFinite x → IsFinite y
+    → Within exact size
+    → IsNear c size exact z
+    → size + abs (val x * val y) ≤ largest
+    → IsNear d (size + abs (val x * val y)) (exact + val x * val y) (F.mul_add binary64 x y z)
+fused_near c d x y z size exact C few room X Y held (Z, is_near) small =
+    let p = val x * val y in
+    let P = abs p in
+    let P0 = abs_nonneg ℚ_algebra p in
+    let T0 : 𝟘 ≤ size = lin held (reify atom) unfold follows in tt in
+    let e = c * (unit * size + tiny) in
+    let part : 𝟘 ≤ unit * size + tiny =
+        lin (unit_nonneg ✕ T0 & tiny_nonneg) (reify atom) unfold follows in tt in
+    let e0 : 𝟘 ≤ e = lin (C ✕ part) (reify atom) unfold follows in tt in
+    let off = within _ e is_near in
+    let q = within_abs p in
+    let sum = p + val z in
+    let range : Within sum (size + P + e) =
+        ( lin (off.0 & held.0 & q.0) (reify atom) unfold follows in tt
+        , lin (off.1 & held.1 & q.1) (reify atom) unfold follows in tt ) in
+    let less = slight c size C few T0 in
+    let (finite, value) = mul_add_val binary64 x y z X Y Z (in_range sum (reaches sum (size + P) small
+          ( lin (range.0 & less & P0) (reify atom) unfold follows in tt
+          , lin (range.1 & less & P0) (reify atom) unfold follows in tt ))) in
+    let r = rounded sum _ range in
+    let total = one_more unit tiny size P e c d unit_nonneg unit_small tiny_nonneg T0 P0 e0 C
+          (lin e0 (reify atom) unfold follows in tt) room in
+    ( finite
+    , subst (λ v. abs (v - (exact + p)) ≤ d * (unit * (size + P) + tiny)) (sym value)
+        (near _ _
+          ( lin (r.0 & off.0 & total) (reify atom) unfold follows in tt
+          , lin (r.1 & off.1 & total) (reify atom) unfold follows in tt )) )

@@ -1,0 +1,33 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What it means for a rotated vector to be near the exact one, with real sines and cosines.
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ◌^◌
+from Rattle.geometry.specs.Errors use Finite4, IsNearReal
+from Rattle.geometry.types use vec4-Vec4 as Vec4
+from RattleFloats.Rounds use real
+from RattleFloats.Value use val
+from RattleIeee.Float use Float
+from reals.Analysis.Trig use cos, sin
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use abs, ◌*◌, ◌+◌, ◌-◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use nat
+
+-- No infinity, no NaN, and nothing near to overflowing.
+abbrev pub IsModest : Vec4 → Type 0
+IsModest v =
+    Finite4 v
+    × Q.◌≤◌ (Q.◌+◌ (Q.◌+◌ (Q.◌+◌ (Q.abs (val v.x)) (Q.abs (val v.y))) (Q.abs (val v.z))) (Q.abs (val v.w)))
+        (nat (2 ^ 999))
+
+-- (a, b) turns by the angle θ, from the first axis towards the second.
+abbrev pub IsNearTurn : (θ : ℝ) (a b : Float) (new_a new_b : Float) → Type 0
+IsNearTurn θ a b new_a new_b =
+    IsNearReal (abs (real a) + abs (real b)) (cos θ * real a - sin θ * real b) new_a
+    × IsNearReal (abs (real a) + abs (real b)) (sin θ * real a + cos θ * real b) new_b
+
+abbrev pub IsKept : (a new_a : Float) → Type 0
+IsKept a new_a = IsNearReal (abs (real a)) (real a) new_a

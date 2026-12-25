@@ -1,0 +1,165 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How near the library's sine, cosine and tangent are to the real ones.
+use Rattle.core.specs.Lemmas.Numbers.Elementary.OfAngles as OfAngles
+from Rattle.core.specs.Lemmas.Numbers.Elementary.OfResults use of64
+from Rattle.core.specs.Numbers.Elementary use Near64, near
+use Rattle.core.specs.Numbers.Elementary as Elementary
+from Rattle.geometry.specs.Errors use tiny, unit
+use Rattle.geometry.specs.Lemmas.Sums as Sums
+from Prim.Native.Nat use suc, zero, ℕ, ◌^◌
+from RattleFloats.Ieee use Float, binary64, fin, inf, nan
+from RattleFloats.Proofs.Bounds use Beside, Loosely
+from RattleFloats.Proofs.FloatOps use val-zero
+from RattleFloats.Proofs.Real use
+    abs_le, obtain, of_abs_le, rat-add, rat-mul, rat-sub, rat_mono, stable, ℝ_algebra
+from RattleFloats.Proofs.RoundRat use val-round_rat
+from RattleFloats.Proofs.Rounding use fl_error
+from RattleFloats.Proofs.Sizes use rat-abs
+from RattleFloats.Rounds use bit, real
+use RattleFloats.Solve.Rat as Rational
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌, ◌✕◌
+from RattleIntegers.Integer use pos
+from RattleFloats.Value use IsFinite, fl, val
+use reals.Analysis.Trig as Trig
+from reals.Analysis.Trig use cos_size, sin-zero, sin_size
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use abs, neg, rat, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+from reals.Solver.Order use abs_nonneg, neg-≤-abs, ≤-abs
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub emb : ℚ → ℝ
+emb = rat
+
+-- x is off from y by two roundings of y at most, and a little more near 0
+abbrev pub IsClose : ℝ → Float → Type 0
+IsClose y x = abs (real x - y) ≤ emb (nat 2) * (emb unit * abs y) + emb (nat 4) * emb tiny
+
+rounding : (q v : ℚ) → v ≡ fl binary64 q
+    → (emb v - emb q ≤ emb unit * abs (emb q) + emb tiny)
+      × (emb q - emb v ≤ emb unit * abs (emb q) + emb tiny)
+rounding q v is =
+    let (over, under) = fl_error binary64 q in
+    let bound : emb (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny) ≡ emb unit * abs (emb q) + emb tiny =
+        rat-add _ _ ∙ ap (λ z. z + emb tiny) (rat-mul _ _ ∙ ap (λ z. emb unit * z) (rat-abs ℝ_algebra q)) in
+    let one : Q.◌≤◌ (Q.◌-◌ v q) (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny) =
+        subst (λ w. Q.◌≤◌ (Q.◌-◌ w q) (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny)) (sym is)
+          (Rational.lin over (reify Rational.atom) unfold Rational.follows in tt) in
+    let two : Q.◌≤◌ (Q.◌-◌ q v) (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny) =
+        subst (λ w. Q.◌≤◌ (Q.◌-◌ q w) (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny)) (sym is)
+          (Rational.lin under (reify Rational.atom) unfold Rational.follows in tt) in
+    ( subst (λ z. emb v - emb q ≤ z) bound (subst (λ z. z ≤ emb (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny)) (rat-sub v q) (rat_mono _ _ one))
+    , subst (λ z. emb q - emb v ≤ z) bound (subst (λ z. z ≤ emb (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny)) (rat-sub q v) (rat_mono _ _ two)) )
+
+-- ---- The constants, among the reals
+
+pub real_unit_nonneg : 𝟘 ≤ emb unit
+real_unit_nonneg = rat_mono Q.𝟘 unit Sums.unit_nonneg
+
+pub real_unit_small : emb unit ≤ emb (1 // 1000)
+real_unit_small = rat_mono unit (1 // 1000) Sums.unit_small
+
+pub real_tiny_nonneg : 𝟘 ≤ emb tiny
+real_tiny_nonneg = rat_mono Q.𝟘 tiny Sums.tiny_nonneg
+
+pub tiny_below_unit : emb tiny ≤ emb (1 // 1000) * emb unit
+tiny_below_unit =
+    subst (λ z. emb tiny ≤ z) (rat-mul (1 // 1000) unit)
+      (rat_mono tiny (Q.◌*◌ (1 // 1000) unit) unfold computes in tt)
+
+eighth : emb (bit 56) ≤ emb (1 // 8) * emb unit
+eighth =
+    subst (λ z. emb (bit 56) ≤ z) (rat-mul (1 // 8) unit)
+      (rat_mono (bit 56) (Q.◌*◌ (1 // 8) unit) unfold computes in tt)
+
+doubled : emb (bit 1074) ≤ emb (nat 2) * emb tiny
+doubled =
+    subst (λ z. emb (bit 1074) ≤ z) (rat-mul (nat 2) tiny)
+      (rat_mono (bit 1074) (Q.◌*◌ (nat 2) tiny) unfold computes in tt)
+
+-- ---- One result
+
+size_of : (y a q s b u t : ℝ) → y ≤ a → neg y ≤ a → 𝟘 ≤ a → s ≤ emb (1 // 8) * u → u ≤ emb (1 // 1000)
+    → b ≤ emb (nat 2) * t
+    → y - (s * a + b) ≤ q → q ≤ y + (s * a + b)
+    → (neg (emb (9 // 8) * a + emb (nat 2) * t) ≤ q) × (q ≤ emb (9 // 8) * a + emb (nat 2) * t)
+size_of y a q s b u t h k A S U B lower upper =
+    ( lin (h & k & A & S ✕ A & U ✕ A & B & lower) (reify atom) unfold follows in tt
+    , lin (h & k & A & S ✕ A & U ✕ A & B & upper) (reify atom) unfold follows in tt )
+
+finish : (y a q v m s b u t : ℝ) → 𝟘 ≤ a → 𝟘 ≤ u → 𝟘 ≤ t → s ≤ emb (1 // 8) * u → u ≤ emb (1 // 1000)
+    → b ≤ emb (nat 2) * t
+    → m ≤ emb (9 // 8) * a + emb (nat 2) * t
+    → y - (s * a + b) ≤ q → q ≤ y + (s * a + b)
+    → v - q ≤ u * m + t → q - v ≤ u * m + t
+    → (neg (emb (nat 2) * (u * a) + emb (nat 4) * t) ≤ v - y)
+      × (v - y ≤ emb (nat 2) * (u * a) + emb (nat 4) * t)
+finish y a q v m s b u t A U T S small B M lower upper over under =
+    ( lin (A ✕ U & T & S ✕ A & small ✕ T & B & M ✕ U & lower & under) (reify atom) unfold follows in tt
+    , lin (A ✕ U & T & S ✕ A & small ✕ T & B & M ✕ U & upper & over) (reify atom) unfold follows in tt )
+
+-- What the library promises of a result whose real value is y.
+pub close_of_near : (y : ℝ) (x : Float) → IsFinite x → Near64 (near y) x → IsClose y x
+unfolding Loosely
+close_of_near y x finite promised =
+    obtain (stable _ _) (of64 (near y) x promised) λ (q, _, beside, is).
+      let (over, under) = rounding q (val x)
+            (subst (λ r. val r ≡ fl binary64 q) is
+              (val-round_rat binary64 q (subst IsFinite (sym is) finite))) in
+      let A = abs_nonneg ℝ_algebra y in
+      let (low, high) = size_of y (abs y) (emb q) (emb (bit 56)) (emb (bit 1074)) (emb unit) (emb tiny)
+            (≤-abs ℝ_algebra y) (neg-≤-abs ℝ_algebra y) A eighth real_unit_small doubled
+            beside.0 beside.1 in
+      let (a, b) = finish y (abs y) (emb q) (emb (val x)) (abs (emb q)) (emb (bit 56)) (emb (bit 1074))
+            (emb unit) (emb tiny) A real_unit_nonneg real_tiny_nonneg eighth real_unit_small doubled
+            (abs_le _ _ low high) beside.0 beside.1 over under in
+      abs_le _ _ a b
+
+-- ---- Sine and cosine
+
+-- Three units, which is enough for a sine or a cosine.
+abbrev pub IsWithin3 : ℝ → Float → Type 0
+IsWithin3 y x = IsFinite x × (abs (real x - y) ≤ emb (nat 3) * emb unit)
+
+three : (y a u t e : ℝ) → a ≤ 𝟙 → 𝟘 ≤ u → t ≤ emb (1 // 1000) * u
+    → e ≤ emb (nat 2) * (u * a) + emb (nat 4) * t → e ≤ emb (nat 3) * u
+three y a u t e A U T E = lin (A ✕ U & U & T & E) (reify atom) unfold follows in tt
+
+bounded_close : (y : ℝ) (x : Float) → abs y ≤ 𝟙 → IsFinite x → Near64 (near y) x → IsWithin3 y x
+bounded_close y x small finite promised =
+    (finite, three y (abs y) (emb unit) (emb tiny) _ small real_unit_nonneg tiny_below_unit
+      (close_of_near y x finite promised))
+
+pub cosine_close : (angle c : Float) → IsFinite angle → Near64 (Elementary.cos angle) c
+    → IsWithin3 (Trig.cos (real angle)) c
+cosine_close (fin s m e) c finite promised =
+    let size = cos_size (real (fin s m e)) in
+    bounded_close _ c (abs_le _ _ size.0 size.1)
+      (OfAngles.cos_bounded binary64 (fin s m e) c finite (of64 (Elementary.cos (fin s m e)) c promised)).0 promised
+cosine_close (nan _ _ _) c never _ = absurd never
+cosine_close (inf _) c never _ = absurd never
+
+zeros : (x y u : ℝ) → x ≡ 𝟘 → y ≡ 𝟘 → 𝟘 ≤ u
+    → (neg (emb (nat 3) * u) ≤ x - y) × (x - y ≤ emb (nat 3) * u)
+zeros x y u X Y U =
+    ( lin (of_≡ X & of_≡ Y & U) (reify atom) unfold follows in tt
+    , lin (of_≡ X & of_≡ Y & U) (reify atom) unfold follows in tt )
+
+pub sine_close : (angle s : Float) → IsFinite angle → Near64 (Elementary.sin angle) s
+    → IsWithin3 (Trig.sin (real angle)) s
+sine_close (fin s zero e) x finite promised =
+    let (low, high) = zeros (real (fin s 0 (pos 0))) (Trig.sin (real (fin s zero e))) (emb unit)
+          (ap emb (val-zero s (pos 0))) (ap (λ q. Trig.sin (emb q)) (val-zero s e) ∙ sin-zero)
+          real_unit_nonneg in
+    subst (IsWithin3 (Trig.sin (real (fin s zero e)))) (sym promised) (tt, abs_le _ _ low high)
+sine_close (fin s (suc m) e) x finite promised =
+    let size = sin_size (real (fin s (suc m) e)) in
+    bounded_close _ x (abs_le _ _ size.0 size.1)
+      (OfAngles.sin_bounded binary64 (fin s (suc m) e) x finite
+        (of64 (Elementary.sin (fin s (suc m) e)) x promised)).0 promised
+sine_close (nan _ _ _) x never _ = absurd never
+sine_close (inf _) x never _ = absurd never

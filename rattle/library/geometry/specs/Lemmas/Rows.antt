@@ -1,0 +1,171 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A row whose entries are near to real numbers, times a vector, is near to the exact product.
+from Prim.Native.Nat use ◌^◌
+from Rattle.geometry.specs use dot4
+from Rattle.geometry.specs.Errors use Finite4, IsNearReal, exact4, largest, size4, tiny, unit
+from Rattle.geometry.specs.Lemmas.Dots use dot4_is_near
+from Rattle.geometry.specs.Lemmas.Trig use
+    emb, real_tiny_nonneg, real_unit_nonneg, real_unit_small
+from Rattle.geometry.types use vec4-Vec4 as Vec4
+from RattleFloats.Proofs.Real use
+    abs_le, of_abs_le, rat-add, rat-mul, rat-sub, rat_mono, rat_reflects, ≤_refl, ≤_trans, ℝ_algebra
+from RattleFloats.Proofs.Sizes use rat-abs
+from RattleFloats.Rounds use real
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleIeee.Float use Float
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+from reals.Solver.Order use abs_nonneg, neg-≤-abs, ≤-abs
+from std.Path use ap, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- The entry a is near to α, which is no larger than the weight m.
+abbrev pub IsEntry : (m α : ℝ) → Float → Type 0
+IsEntry m α a =
+    IsFinite a × (𝟘 ≤ m) × (abs α ≤ m) × (abs (real a - α) ≤ emb (nat 3) * emb unit * m)
+
+product_within : (x y X Y : ℝ) → neg X ≤ x → x ≤ X → neg Y ≤ y → y ≤ Y
+    → (neg (X * Y) ≤ x * y) × (x * y ≤ X * Y)
+product_within x y X Y a b c d =
+    ( lin (b ✕ d & a ✕ c) (reify atom) unfold follows in tt
+    , lin (b ✕ c & a ✕ d) (reify atom) unfold follows in tt )
+
+term_parts : (a α v m w u : ℝ) → 𝟘 ≤ m → 𝟘 ≤ w → u ≤ emb (1 // 1000)
+    → neg m ≤ α → α ≤ m
+    → neg (emb (nat 3) * u * m) ≤ a - α → a - α ≤ emb (nat 3) * u * m
+    → neg w ≤ v → v ≤ w
+    → (neg (emb (nat 3) * (u * (m * w))) ≤ a * v - α * v)
+      × (a * v - α * v ≤ emb (nat 3) * (u * (m * w)))
+      × (neg (emb (1003 // 1000) * (m * w)) ≤ a * v)
+      × (a * v ≤ emb (1003 // 1000) * (m * w))
+term_parts a α v m w u M W small p q r s c d =
+    let (e, f) = product_within (a - α) v (emb (nat 3) * u * m) w r s c d in
+    let (g, h) = product_within α v m w p q c d in
+    let mw : 𝟘 ≤ m * w = lin (M ✕ W) (reify atom) unfold follows in tt in
+    ( lin e (reify atom) unfold follows in tt
+    , lin f (reify atom) unfold follows in tt
+    , lin (e & g & small ✕ mw) (reify atom) unfold follows in tt
+    , lin (f & h & small ✕ mw) (reify atom) unfold follows in tt )
+
+abbrev TermFacts : (m α : ℝ) (a v : Float) → Type 0
+TermFacts m α a v =
+    let w = m * abs (real v) in
+    (neg (emb (nat 3) * (emb unit * w)) ≤ real a * real v - α * real v)
+    × (real a * real v - α * real v ≤ emb (nat 3) * (emb unit * w))
+    × (abs (real a * real v) ≤ emb (1003 // 1000) * w)
+
+term_near : (m α : ℝ) (a v : Float) → IsEntry m α a → TermFacts m α a v
+term_near m α a v (_, M, size, close) =
+    let (p, q) = of_abs_le _ _ size in
+    let (r, s) = of_abs_le _ _ close in
+    let (c, d) = of_abs_le (real v) (abs (real v)) (≤_refl _) in
+    let (e, f, g, h) = term_parts (real a) α (real v) m (abs (real v)) (emb unit) M
+          (abs_nonneg ℝ_algebra (real v)) real_unit_small p q r s c d in
+    (e, f, abs_le _ _ g h)
+
+-- ---- Sums of rationals, among the reals
+
+pub four : (p q r s : ℚ) → emb (Q.◌+◌ (Q.◌+◌ (Q.◌+◌ p q) r) s) ≡ emb p + emb q + emb r + emb s
+four p q r s =
+    rat-add _ s
+    ∙ ap (λ z. z + emb s) (rat-add _ r ∙ ap (λ z. z + emb r) (rat-add p q))
+
+size_cast : (x y : ℚ) → emb (Q.abs (Q.◌*◌ x y)) ≡ abs (emb x * emb y)
+size_cast x y = rat-abs ℝ_algebra _ ∙ ap abs (rat-mul x y)
+
+cast : (x y : ℚ) {b : ℝ} → abs (emb x * emb y) ≤ b → emb (Q.abs (Q.◌*◌ x y)) ≤ b
+cast x y {b} h = subst (λ z. z ≤ b) (sym (size_cast x y)) h
+
+-- ---- A whole row
+
+abbrev pub weigh : (m₀ m₁ m₂ m₃ : ℝ) → Vec4 → ℝ
+weigh m₀ m₁ m₂ m₃ v =
+    m₀ * abs (real v.x) + m₁ * abs (real v.y) + m₂ * abs (real v.z) + m₃ * abs (real v.w)
+
+abbrev pub along : (α₀ α₁ α₂ α₃ : ℝ) → Vec4 → ℝ
+along α₀ α₁ α₂ α₃ v = α₀ * real v.x + α₁ * real v.y + α₂ * real v.z + α₃ * real v.w
+
+fits : (s a b c d w₀ w₁ w₂ w₃ : ℝ) → s ≡ a + b + c + d
+    → a ≤ emb (1003 // 1000) * w₀ → b ≤ emb (1003 // 1000) * w₁
+    → c ≤ emb (1003 // 1000) * w₂ → d ≤ emb (1003 // 1000) * w₃
+    → s ≤ emb (1003 // 1000) * (w₀ + w₁ + w₂ + w₃)
+fits s a b c d w₀ w₁ w₂ w₃ is h₀ h₁ h₂ h₃ =
+    lin (of_≡ is & h₀ & h₁ & h₂ & h₃) (reify atom) unfold follows in tt
+
+roomy : (s w half most : ℝ) → s ≤ emb (1003 // 1000) * w → w ≤ half → emb (nat 2) * half ≤ most → 𝟘 ≤ half
+    → s ≤ most
+roomy s w half most h k l m = lin (h & k & l & m) (reify atom) unfold follows in tt
+
+two_halves : emb (nat 2) * emb (nat (2 ^ 999)) ≤ emb largest
+two_halves =
+    subst (λ z. z ≤ emb largest) (rat-mul (nat 2) (nat (2 ^ 999)))
+      (rat_mono (Q.◌*◌ (nat 2) (nat (2 ^ 999))) largest unfold computes in tt)
+
+-- p, .. are the rounded entries' products, and P, .. are those of the exact entries.
+gather : (r e s p₀ p₁ p₂ p₃ P₀ P₁ P₂ P₃ w₀ w₁ w₂ w₃ u t : ℝ)
+    → 𝟘 ≤ u → 𝟘 ≤ t → 𝟘 ≤ w₀ → 𝟘 ≤ w₁ → 𝟘 ≤ w₂ → 𝟘 ≤ w₃
+    → e ≡ p₀ + p₁ + p₂ + p₃
+    → s ≤ emb (1003 // 1000) * (w₀ + w₁ + w₂ + w₃)
+    → (neg (emb (nat 5) * (u * s + t)) ≤ r - e) × (r - e ≤ emb (nat 5) * (u * s + t))
+    → (neg (emb (nat 3) * (u * w₀)) ≤ p₀ - P₀) × (p₀ - P₀ ≤ emb (nat 3) * (u * w₀))
+    → (neg (emb (nat 3) * (u * w₁)) ≤ p₁ - P₁) × (p₁ - P₁ ≤ emb (nat 3) * (u * w₁))
+    → (neg (emb (nat 3) * (u * w₂)) ≤ p₂ - P₂) × (p₂ - P₂ ≤ emb (nat 3) * (u * w₂))
+    → (neg (emb (nat 3) * (u * w₃)) ≤ p₃ - P₃) × (p₃ - P₃ ≤ emb (nat 3) * (u * w₃))
+    → (neg (emb (nat 9) * (u * (w₀ + w₁ + w₂ + w₃) + t)) ≤ r - (P₀ + P₁ + P₂ + P₃))
+      × (r - (P₀ + P₁ + P₂ + P₃) ≤ emb (nat 9) * (u * (w₀ + w₁ + w₂ + w₃) + t))
+gather r e s p₀ p₁ p₂ p₃ P₀ P₁ P₂ P₃ w₀ w₁ w₂ w₃ u t U T W₀ W₁ W₂ W₃ is S (h, k) (a, a') (b, b') (c, c') (d, d') =
+    let uw : 𝟘 ≤ u * (w₀ + w₁ + w₂ + w₃) =
+        lin (U ✕ W₀ & U ✕ W₁ & U ✕ W₂ & U ✕ W₃) (reify atom) unfold follows in tt in
+    ( lin (of_≡ is & U ✕ S & h & a & b & c & d & T & uw) (reify atom) unfold follows in tt
+    , lin (of_≡ is & U ✕ S & k & a' & b' & c' & d' & T & uw) (reify atom) unfold follows in tt )
+
+weight_nonneg : (m v : ℝ) → 𝟘 ≤ m → 𝟘 ≤ m * abs v
+weight_nonneg m v M = go m (abs v) M (abs_nonneg ℝ_algebra v)
+  where
+    go : (m w : ℝ) → 𝟘 ≤ m → 𝟘 ≤ w → 𝟘 ≤ m * w
+    go m w M W = lin (M ✕ W) (reify atom) unfold follows in tt
+
+pub row_near : (m₀ m₁ m₂ m₃ α₀ α₁ α₂ α₃ : ℝ) (a v : Vec4)
+    → IsEntry m₀ α₀ a.x → IsEntry m₁ α₁ a.y → IsEntry m₂ α₂ a.z → IsEntry m₃ α₃ a.w
+    → Finite4 v → weigh m₀ m₁ m₂ m₃ v ≤ emb (nat (2 ^ 999))
+    → IsNearReal (weigh m₀ m₁ m₂ m₃ v) (along α₀ α₁ α₂ α₃ v) (dot4 a v)
+row_near m₀ m₁ m₂ m₃ α₀ α₁ α₂ α₃ a v A₀ A₁ A₂ A₃ finite small =
+    let p₀ = Q.◌*◌ (val a.x) (val v.x) in
+    let p₁ = Q.◌*◌ (val a.y) (val v.y) in
+    let p₂ = Q.◌*◌ (val a.z) (val v.z) in
+    let p₃ = Q.◌*◌ (val a.w) (val v.w) in
+    let (b₀, c₀, d₀) = term_near m₀ α₀ a.x v.x A₀ in
+    let (b₁, c₁, d₁) = term_near m₁ α₁ a.y v.y A₁ in
+    let (b₂, c₂, d₂) = term_near m₂ α₂ a.z v.z A₂ in
+    let (b₃, c₃, d₃) = term_near m₃ α₃ a.w v.w A₃ in
+    let S = fits (emb (size4 a v)) _ _ _ _ (m₀ * abs (real v.x)) (m₁ * abs (real v.y))
+          (m₂ * abs (real v.z)) (m₃ * abs (real v.w))
+          (four (Q.abs p₀) (Q.abs p₁) (Q.abs p₂) (Q.abs p₃))
+          (cast (val a.x) (val v.x) d₀) (cast (val a.y) (val v.y) d₁)
+          (cast (val a.z) (val v.z) d₂) (cast (val a.w) (val v.w) d₃) in
+    let most = roomy (emb (size4 a v)) _ (emb (nat (2 ^ 999))) (emb largest) S small two_halves
+          (rat_mono Q.𝟘 (nat (2 ^ 999)) unfold computes in tt) in
+    let (is_finite, near) = dot4_is_near a v
+          ((A₀.0, A₁.0, A₂.0, A₃.0), finite, rat_reflects (size4 a v) largest most) in
+    let bound : emb (Q.◌*◌ (nat 5) (Q.◌+◌ (Q.◌*◌ unit (size4 a v)) tiny))
+          ≡ emb (nat 5) * (emb unit * emb (size4 a v) + emb tiny) =
+        rat-mul _ _ ∙ ap (λ z. emb (nat 5) * z)
+          (rat-add _ _ ∙ ap (λ z. z + emb tiny) (rat-mul unit (size4 a v))) in
+    let off : abs (real (dot4 a v) - emb (exact4 a v)) ≤ emb (nat 5) * (emb unit * emb (size4 a v) + emb tiny) =
+        subst₂ ◌≤◌ (rat-abs ℝ_algebra _ ∙ ap abs (rat-sub _ _)) bound (rat_mono _ _ near) in
+    let exactly : emb (exact4 a v) ≡ real a.x * real v.x + real a.y * real v.y + real a.z * real v.z
+            + real a.w * real v.w =
+        four p₀ p₁ p₂ p₃
+        ∙ (λ i. rat-mul (val a.x) (val v.x) i + rat-mul (val a.y) (val v.y) i
+            + rat-mul (val a.z) (val v.z) i + rat-mul (val a.w) (val v.w) i) in
+    let (low, high) = gather (real (dot4 a v)) (emb (exact4 a v)) (emb (size4 a v)) _ _ _ _ _ _ _ _ _ _ _ _
+          (emb unit) (emb tiny) real_unit_nonneg real_tiny_nonneg
+          (weight_nonneg m₀ (real v.x) A₀.1) (weight_nonneg m₁ (real v.y) A₁.1)
+          (weight_nonneg m₂ (real v.z) A₂.1) (weight_nonneg m₃ (real v.w) A₃.1)
+          exactly S (of_abs_le _ _ off) (b₀, c₀) (b₁, c₁) (b₂, c₂) (b₃, c₃) in
+    (is_finite, abs_le _ _ low high)

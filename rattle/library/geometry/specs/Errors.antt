@@ -1,0 +1,67 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How far a result may be from the exact one. Finite floats are rational numbers, so sums and products need only ℚ.
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ◌^◌
+from Rattle.geometry.types use vec3-Vec3 as Vec3, vec4-Vec4 as Vec4
+from RattleFloats.Rounds use real
+from RattleFloats.Value use IsFinite, underflow_error, unit_error, val
+from RattleIeee.Float use Float, binary64
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as Real
+from reals.Rational.Rat use abs, nat, ℚ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+
+-- 2⁻⁵³, which is the most that rounding adds to 1, and 2⁻¹⁰⁷⁵, for results that are close to 0.
+abbrev pub unit : ℚ
+unit = unit_error binary64
+
+abbrev pub tiny : ℚ
+tiny = underflow_error binary64
+
+-- `result` is finite, and off by at most `count` roundings of a number of this size.
+abbrev pub IsNear : (count size exact : ℚ) → Float → Type 0
+IsNear count size exact result =
+    IsFinite result × (abs (val result - exact) ≤ count * (unit * size + tiny))
+
+abbrev pub largest : ℚ
+largest = nat (2 ^ 1000)
+
+abbrev pub Finite3 : Vec3 → Type 0
+Finite3 a = IsFinite a.x × IsFinite a.y × IsFinite a.z
+
+abbrev pub Finite4 : Vec4 → Type 0
+Finite4 a = IsFinite a.x × IsFinite a.y × IsFinite a.z × IsFinite a.w
+
+-- ---- Dot products, with no rounding, and the sizes of their terms
+
+abbrev pub exact3 : Vec3 → Vec3 → ℚ
+exact3 a b = val a.x * val b.x + val a.y * val b.y + val a.z * val b.z
+
+abbrev pub size3 : Vec3 → Vec3 → ℚ
+size3 a b = abs (val a.x * val b.x) + abs (val a.y * val b.y) + abs (val a.z * val b.z)
+
+abbrev pub exact4 : Vec4 → Vec4 → ℚ
+exact4 a b = val a.x * val b.x + val a.y * val b.y + val a.z * val b.z + val a.w * val b.w
+
+abbrev pub size4 : Vec4 → Vec4 → ℚ
+size4 a b =
+    abs (val a.x * val b.x) + abs (val a.y * val b.y) + abs (val a.z * val b.z)
+    + abs (val a.w * val b.w)
+
+-- No infinity, no NaN, and nothing near to overflowing. Underflow needs no condition.
+abbrev pub IsTame3 : Vec3 → Vec3 → Type 0
+IsTame3 a b = Finite3 a × Finite3 b × (size3 a b ≤ largest)
+
+abbrev pub IsTame4 : Vec4 → Vec4 → Type 0
+IsTame4 a b = Finite4 a × Finite4 b × (size4 a b ≤ largest)
+
+-- ---- Transforms whose exact entries are real numbers, such as cosines
+
+-- `result` is finite, and off by at most nine roundings of a number of this size.
+abbrev pub IsNearReal : (size exact : ℝ) → Float → Type 0
+IsNearReal size exact result =
+    IsFinite result
+    × Real.◌≤◌ (Real.abs (Real.◌-◌ (real result) exact))
+        (Real.◌*◌ (Real.rat (nat 9)) (Real.◌+◌ (Real.◌*◌ (Real.rat unit) size) (Real.rat tiny)))

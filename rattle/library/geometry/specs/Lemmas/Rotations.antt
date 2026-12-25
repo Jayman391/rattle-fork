@@ -1,0 +1,260 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each rotation takes a vector near to where the exact rotation by that angle does.
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.Elementary use Near64
+use Rattle.core.specs.Numbers.Elementary as Elementary
+from Rattle.geometry.specs use
+    IsRotation, about_x, about_y, about_z, apply, dot4, negated, nothing, number, one, vec4
+from Rattle.geometry.specs.Errors use IsNearReal
+from Rattle.geometry.specs.Lemmas.Rows use IsEntry, along, four, row_near, weigh
+from Rattle.geometry.specs.Lemmas.Trig use IsWithin3, cosine_close, emb, real_unit_nonneg, sine_close
+from Rattle.geometry.specs.Rotations use IsKept, IsModest, IsNearTurn
+from Rattle.geometry.types use mat4-Mat4 as Mat4, vec4-Vec4 as Vec4
+from RattleFloats.Proofs.ErrorFree use canonicalize_finite
+from RattleFloats.Proofs.FloatOps use neg_val
+from RattleFloats.Proofs.Real use abs_le, of_abs_le, rat_mono, ℝ_algebra
+from RattleFloats.Proofs.Sizes use rat-abs
+from RattleFloats.Rounds use real
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ring, alike, to_≡, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+from RattleIeee.Float use Float
+use RattleIeee.Float
+from reals.Analysis.Trig use cos, cos_size, sin, sin_size
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use abs, neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ
+use reals.Rational.RatLaws as QL
+from reals.Solver.Order use abs_nonneg
+from reals.Solver.Ring use rat-neg
+from std.Path use ap, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- ---- The entries
+
+val-nothing : val nothing ≡ Q.𝟘
+val-nothing = QL.≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
+
+val-one : val one ≡ Q.𝟙
+val-one = QL.≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
+
+constant : (α u x : ℝ) → x ≡ α → 𝟘 ≤ u → 𝟘 ≤ α
+    → (neg α ≤ α) × (α ≤ α) × (neg (emb (nat 3) * u * α) ≤ x - α) × (x - α ≤ emb (nat 3) * u * α)
+constant α u x is U A =
+    ( lin A (reify atom) unfold follows in tt
+    , lin A (reify atom) unfold follows in tt
+    , lin (of_≡ is & U ✕ A) (reify atom) unfold follows in tt
+    , lin (of_≡ is & U ✕ A) (reify atom) unfold follows in tt )
+
+none : IsEntry 𝟘 𝟘 nothing
+none =
+    let zero_up : 𝟘 ≤ 𝟘 = rat_mono Q.𝟘 Q.𝟘 (unfold computes in tt) in
+    let (a, b, c, d) = constant 𝟘 (emb Rattle.geometry.specs.Errors.unit) (real nothing)
+          (ap emb val-nothing) real_unit_nonneg zero_up in
+    (tt, zero_up, abs_le _ _ a b, abs_le _ _ c d)
+
+whole : IsEntry 𝟙 𝟙 one
+whole =
+    let up : 𝟘 ≤ 𝟙 = rat_mono Q.𝟘 Q.𝟙 (unfold computes in tt) in
+    let (a, b, c, d) = constant 𝟙 (emb Rattle.geometry.specs.Errors.unit) (real one)
+          (ap emb val-one) real_unit_nonneg up in
+    (tt, up, abs_le _ _ a b, abs_le _ _ c d)
+
+times_one : (a b u : ℝ) → a ≤ b * u → a ≤ b * u * 𝟙
+times_one a b u h = lin h (reify atom) unfold follows in tt
+
+entry : (α : ℝ) (x : Float) → (neg 𝟙 ≤ α) × (α ≤ 𝟙) → IsWithin3 α x → IsEntry 𝟙 α (number x)
+entry α x size (finite, close) =
+    subst (IsEntry 𝟙 α) (sym (canonicalize_finite x finite))
+      ( finite
+      , rat_mono Q.𝟘 Q.𝟙 (unfold computes in tt)
+      , abs_le _ _ size.0 size.1
+      , times_one _ (emb (nat 3)) (emb Rattle.geometry.specs.Errors.unit) close )
+
+turn_over : (α x y e : ℝ) → y ≡ neg x → (neg e ≤ x - α) × (x - α ≤ e)
+    → (neg e ≤ y - neg α) × (y - neg α ≤ e)
+turn_over α x y e is (h, k) =
+    ( lin (of_≡ is & k) (reify atom) unfold follows in tt
+    , lin (of_≡ is & h) (reify atom) unfold follows in tt )
+
+opposite : (α : ℝ) → (neg 𝟙 ≤ α) × (α ≤ 𝟙) → (neg 𝟙 ≤ neg α) × (neg α ≤ 𝟙)
+opposite α (h, k) =
+    (lin k (reify atom) unfold follows in tt, lin h (reify atom) unfold follows in tt)
+
+negative_entry : (α : ℝ) (x : Float) → (neg 𝟙 ≤ α) × (α ≤ 𝟙) → IsWithin3 α x
+    → IsEntry 𝟙 (neg α) (negated (number x))
+negative_entry α x size (finite, close) =
+    let (is_finite, value) = neg_val x finite in
+    let (low, high) = turn_over α (real x) (real (RattleIeee.Float.neg x)) _
+          (ap emb value ∙ rat-neg ℝ_algebra (val x)) (of_abs_le _ _ close) in
+    subst (λ z. IsEntry 𝟙 (neg α) (negated z)) (sym (canonicalize_finite x finite))
+      (entry (neg α) (RattleIeee.Float.neg x) (opposite α size) (is_finite, abs_le _ _ low high))
+
+-- ---- Whole vectors
+
+reshape : {s s' e e' : ℝ} {r : Float} → s ≡ s' → e ≡ e' → IsNearReal s e r → IsNearReal s' e' r
+reshape {r = r} S E = subst₂ (λ s e. IsNearReal s e r) S E
+
+-- The size of a whole vector bounds what each row weighs.
+abbrev Rooms : (a b c d most : ℝ) → Type 0
+Rooms a b c d most =
+    (𝟙 * a + 𝟙 * b + 𝟘 * c + 𝟘 * d ≤ most)
+    × (𝟙 * a + 𝟘 * b + 𝟙 * c + 𝟘 * d ≤ most)
+    × (𝟘 * a + 𝟙 * b + 𝟙 * c + 𝟘 * d ≤ most)
+    × (𝟙 * a + 𝟘 * b + 𝟘 * c + 𝟘 * d ≤ most)
+    × (𝟘 * a + 𝟙 * b + 𝟘 * c + 𝟘 * d ≤ most)
+    × (𝟘 * a + 𝟘 * b + 𝟙 * c + 𝟘 * d ≤ most)
+    × (𝟘 * a + 𝟘 * b + 𝟘 * c + 𝟙 * d ≤ most)
+
+in_all : (a b c d all most : ℝ) → all ≡ a + b + c + d → all ≤ most
+    → 𝟘 ≤ a → 𝟘 ≤ b → 𝟘 ≤ c → 𝟘 ≤ d → Rooms a b c d most
+in_all a b c d all most is small A B C D =
+    ( lin (of_≡ is & small & C & D) (reify atom) unfold follows in tt
+    , lin (of_≡ is & small & B & D) (reify atom) unfold follows in tt
+    , lin (of_≡ is & small & A & D) (reify atom) unfold follows in tt
+    , lin (of_≡ is & small & B & C & D) (reify atom) unfold follows in tt
+    , lin (of_≡ is & small & A & C & D) (reify atom) unfold follows in tt
+    , lin (of_≡ is & small & A & B & D) (reify atom) unfold follows in tt
+    , lin (of_≡ is & small & A & B & C) (reify atom) unfold follows in tt )
+
+room : (v : Vec4) → IsModest v
+    → Rooms (abs (real v.x)) (abs (real v.y)) (abs (real v.z)) (abs (real v.w)) (emb (nat (2 ^ 999)))
+room v modest =
+    in_all (abs (real v.x)) (abs (real v.y)) (abs (real v.z)) (abs (real v.w)) _ (emb (nat (2 ^ 999)))
+      (four _ _ _ _
+        ∙ λ i. rat-abs ℝ_algebra (val v.x) i + rat-abs ℝ_algebra (val v.y) i
+            + rat-abs ℝ_algebra (val v.z) i + rat-abs ℝ_algebra (val v.w) i)
+      (rat_mono _ _ modest.1) (abs_nonneg ℝ_algebra _) (abs_nonneg ℝ_algebra _)
+      (abs_nonneg ℝ_algebra _) (abs_nonneg ℝ_algebra _)
+
+-- How a row's sum reads without its zeros: p is the cosine and q the sine.
+left_first : (p q a b c d : ℝ)
+    → (p * a + neg q * b + 𝟘 * c + 𝟘 * d ≡ p * a - q * b)
+      × (q * a + p * b + 𝟘 * c + 𝟘 * d ≡ q * a + p * b)
+      × (𝟙 * a + 𝟙 * b + 𝟘 * c + 𝟘 * d ≡ a + b)
+left_first p q a b c d =
+    ( ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt )
+
+middle : (p q a b c d : ℝ)
+    → (𝟘 * a + p * b + neg q * c + 𝟘 * d ≡ p * b - q * c)
+      × (𝟘 * a + q * b + p * c + 𝟘 * d ≡ q * b + p * c)
+      × (𝟘 * a + 𝟙 * b + 𝟙 * c + 𝟘 * d ≡ b + c)
+middle p q a b c d =
+    ( ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt )
+
+outer : (p q a b c d : ℝ)
+    → (neg q * a + 𝟘 * b + p * c + 𝟘 * d ≡ p * c - q * a)
+      × (p * a + 𝟘 * b + q * c + 𝟘 * d ≡ q * c + p * a)
+      × (𝟙 * a + 𝟘 * b + 𝟙 * c + 𝟘 * d ≡ c + a)
+outer p q a b c d =
+    ( ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt )
+
+alone : (a b c d : ℝ)
+    → (𝟙 * a + 𝟘 * b + 𝟘 * c + 𝟘 * d ≡ a)
+      × (𝟘 * a + 𝟙 * b + 𝟘 * c + 𝟘 * d ≡ b)
+      × (𝟘 * a + 𝟘 * b + 𝟙 * c + 𝟘 * d ≡ c)
+      × (𝟘 * a + 𝟘 * b + 𝟘 * c + 𝟙 * d ≡ d)
+alone a b c d =
+    ( ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt
+    , ring (reify atom) unfold alike in tt, ring (reify atom) unfold alike in tt )
+
+mod _ (angle : Float) (finite : IsFinite angle) (v : Vec4) (modest : IsModest v) where
+  abbrev θ : ℝ
+  θ = real angle
+
+  abbrev C : ℝ
+  C = cos θ
+
+  abbrev S : ℝ
+  S = sin θ
+
+  kept_x : IsKept v.x (dot4 (vec4 one nothing nothing nothing) v)
+  kept_x =
+      reshape (alone _ _ _ _).0 (alone _ _ _ _).0
+        (row_near 𝟙 𝟘 𝟘 𝟘 𝟙 𝟘 𝟘 𝟘 _ v whole none none none modest.0 (room v modest).3)
+
+  kept_y : IsKept v.y (dot4 (vec4 nothing one nothing nothing) v)
+  kept_y =
+      reshape (alone _ _ _ _).1 (alone _ _ _ _).1
+        (row_near 𝟘 𝟙 𝟘 𝟘 𝟘 𝟙 𝟘 𝟘 _ v none whole none none modest.0 (room v modest).4)
+
+  kept_z : IsKept v.z (dot4 (vec4 nothing nothing one nothing) v)
+  kept_z =
+      reshape (alone _ _ _ _).2 (alone _ _ _ _).2
+        (row_near 𝟘 𝟘 𝟙 𝟘 𝟘 𝟘 𝟙 𝟘 _ v none none whole none modest.0 (room v modest).5)
+
+  kept_w : IsKept v.w (dot4 (vec4 nothing nothing nothing one) v)
+  kept_w =
+      reshape (alone _ _ _ _).3 (alone _ _ _ _).3
+        (row_near 𝟘 𝟘 𝟘 𝟙 𝟘 𝟘 𝟘 𝟙 _ v none none none whole modest.0 (room v modest).6)
+
+  mod _ (s c : Float) (sine : Near64 (Elementary.sin angle) s) (cosine : Near64 (Elementary.cos angle) c) where
+    ec : IsEntry 𝟙 C (number c)
+    ec = entry C c (cos_size θ) (cosine_close angle c finite cosine)
+
+    es : IsEntry 𝟙 S (number s)
+    es = entry S s (sin_size θ) (sine_close angle s finite sine)
+
+    en : IsEntry 𝟙 (neg S) (negated (number s))
+    en = negative_entry S s (sin_size θ) (sine_close angle s finite sine)
+
+    turn_x : let r = apply (about_x (number s) (number c)) v in
+        IsKept v.x r.x × IsNearTurn θ v.y v.z r.y r.z × IsKept v.w r.w
+    turn_x =
+        let it = middle C S (real v.x) (real v.y) (real v.z) (real v.w) in
+        let size = (middle C S (abs (real v.x)) (abs (real v.y)) (abs (real v.z)) (abs (real v.w))).2 in
+        ( kept_x
+        , ( reshape size it.0
+              (row_near 𝟘 𝟙 𝟙 𝟘 𝟘 C (neg S) 𝟘 _ v none ec en none modest.0 (room v modest).2)
+          , reshape size it.1
+              (row_near 𝟘 𝟙 𝟙 𝟘 𝟘 S C 𝟘 _ v none es ec none modest.0 (room v modest).2) )
+        , kept_w )
+
+    turn_y : let r = apply (about_y (number s) (number c)) v in
+        IsKept v.y r.y × IsNearTurn θ v.z v.x r.z r.x × IsKept v.w r.w
+    turn_y =
+        let it = outer C S (real v.x) (real v.y) (real v.z) (real v.w) in
+        let size = (outer C S (abs (real v.x)) (abs (real v.y)) (abs (real v.z)) (abs (real v.w))).2 in
+        ( kept_y
+        , ( reshape size it.0
+              (row_near 𝟙 𝟘 𝟙 𝟘 (neg S) 𝟘 C 𝟘 _ v en none ec none modest.0 (room v modest).1)
+          , reshape size it.1
+              (row_near 𝟙 𝟘 𝟙 𝟘 C 𝟘 S 𝟘 _ v ec none es none modest.0 (room v modest).1) )
+        , kept_w )
+
+    turn_z : let r = apply (about_z (number s) (number c)) v in
+        IsKept v.z r.z × IsNearTurn θ v.x v.y r.x r.y × IsKept v.w r.w
+    turn_z =
+        let it = left_first C S (real v.x) (real v.y) (real v.z) (real v.w) in
+        let size = (left_first C S (abs (real v.x)) (abs (real v.y)) (abs (real v.z)) (abs (real v.w))).2 in
+        ( kept_z
+        , ( reshape size it.0
+              (row_near 𝟙 𝟙 𝟘 𝟘 C (neg S) 𝟘 𝟘 _ v ec en none none modest.0 (room v modest).0)
+          , reshape size it.1
+              (row_near 𝟙 𝟙 𝟘 𝟘 S C 𝟘 𝟘 _ v es ec none none modest.0 (room v modest).0) )
+        , kept_w )
+
+  -- ---- The theorems, on what `rotation_x`, `rotation_y` and `rotation_z` ensure
+
+  pub rotation_x_is_near : (m : Mat4) → IsRotation about_x angle m
+      → let r = apply m v in IsKept v.x r.x × IsNearTurn θ v.y v.z r.y r.z × IsKept v.w r.w
+  rotation_x_is_near m (s, c, sine, cosine, is) =
+      subst (λ m. let r = apply m v in IsKept v.x r.x × IsNearTurn θ v.y v.z r.y r.z × IsKept v.w r.w)
+        (sym is) (turn_x s c sine cosine)
+
+  pub rotation_y_is_near : (m : Mat4) → IsRotation about_y angle m
+      → let r = apply m v in IsKept v.y r.y × IsNearTurn θ v.z v.x r.z r.x × IsKept v.w r.w
+  rotation_y_is_near m (s, c, sine, cosine, is) =
+      subst (λ m. let r = apply m v in IsKept v.y r.y × IsNearTurn θ v.z v.x r.z r.x × IsKept v.w r.w)
+        (sym is) (turn_y s c sine cosine)
+
+  pub rotation_z_is_near : (m : Mat4) → IsRotation about_z angle m
+      → let r = apply m v in IsKept v.z r.z × IsNearTurn θ v.x v.y r.x r.y × IsKept v.w r.w
+  rotation_z_is_near m (s, c, sine, cosine, is) =
+      subst (λ m. let r = apply m v in IsKept v.z r.z × IsNearTurn θ v.x v.y r.x r.y × IsKept v.w r.w)
+        (sym is) (turn_z s c sine cosine)

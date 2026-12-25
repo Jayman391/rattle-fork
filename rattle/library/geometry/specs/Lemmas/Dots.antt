@@ -1,0 +1,51 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Each rounded dot product is near to the exact one.
+from Rattle.geometry.specs use dot3, dot4
+from Rattle.geometry.specs.Errors use
+    IsNear, IsTame3, IsTame4, exact3, exact4, largest, size3, size4
+from Rattle.geometry.specs.Lemmas.Sums use Within, fused_near, product_near, within_abs
+from Rattle.geometry.types use vec3-Vec3 as Vec3, vec4-Vec4 as Vec4
+from RattleFloats.Solve.Rat use atom, follows, lin, ◌&◌
+from RattleFloats.Value use val
+from reals.Rational.Rat use abs, computes, nat, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Solver.Order use abs_nonneg
+
+more : (x p : ℚ) {size : ℚ} → Within x size → Within (x + p) (size + abs p)
+more x p held =
+    let q = within_abs p in
+    ( lin (held.0 & q.0) (reify atom) unfold follows in tt
+    , lin (held.1 & q.1) (reify atom) unfold follows in tt )
+
+-- What is below a bound with a size added is below it without.
+less : (size p : ℚ) → size + abs p ≤ largest → size ≤ largest
+less size p small = lin (small & abs_nonneg ℚ_algebra p) (reify atom) unfold follows in tt
+
+pub dot3_is_near : (a b : Vec3) → IsTame3 a b → IsNear (7 // 2) (size3 a b) (exact3 a b) (dot3 a b)
+dot3_is_near a b ((ax, ay, az), (bx, by, bz), small) =
+    let p = val a.x * val b.x in
+    let q = val a.y * val b.y in
+    let r = val a.z * val b.z in
+    let two = less (abs p + abs q) r small in
+    let first = within_abs p in
+    let second = more p q first in
+    let one = product_near a.x b.x ax bx (less (abs p) q two) in
+    let next = fused_near 𝟙 (9 // 4) a.y b.y _ (abs p) p (unfold computes in tt) (unfold computes in tt)
+          (unfold computes in tt) ay by first one two in
+    fused_near (9 // 4) (7 // 2) a.z b.z _ (abs p + abs q) (p + q) (unfold computes in tt)
+      (unfold computes in tt) (unfold computes in tt) az bz second next small
+
+pub dot4_is_near : (a b : Vec4) → IsTame4 a b → IsNear (nat 5) (size4 a b) (exact4 a b) (dot4 a b)
+dot4_is_near a b ((ax, ay, az, aw), (bx, by, bz, bw), small) =
+    let p = val a.x * val b.x in
+    let q = val a.y * val b.y in
+    let r = val a.z * val b.z in
+    let s = val a.w * val b.w in
+    let three = less (abs p + abs q + abs r) s small in
+    let before = dot3_is_near (record { x = a.x; y = a.y; z = a.z }) (record { x = b.x; y = b.y; z = b.z })
+          ((ax, ay, az), (bx, by, bz), three) in
+    fused_near (7 // 2) (nat 5) a.w b.w _ (abs p + abs q + abs r) (p + q + r) (unfold computes in tt)
+      (unfold computes in tt) (unfold computes in tt) aw bw
+      (more (p + q) r (more p q (within_abs p))) before small
