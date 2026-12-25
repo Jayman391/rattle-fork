@@ -287,6 +287,10 @@ For the scenes:
 - Drepper, *Futexes Are Tricky* (2011): a lock whose word says whether anyone sleeps, so that it makes no system call unless threads contend.
 - Dice and Kogan, *Hemlock* (SPAA 2021) and *Fissile Locks* (NETYS 2020): the lock's queue, and the word in front of it.
 
+## library/geometry
+
+- The OpenGL Utility Library's `gluPerspective`: which way the camera looks, and the depths that the near and far planes get.
+
 ## library/heap
 
 - Leijen, Zorn and de Moura, *Mimalloc: Free List Sharding in Action* (MSR-TR-2019-18): segments, pages, their three free lists and delayed frees.

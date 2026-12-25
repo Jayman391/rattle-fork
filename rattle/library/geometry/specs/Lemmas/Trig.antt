@@ -52,8 +52,12 @@ rounding q v is =
     let two : Q.◌≤◌ (Q.◌-◌ q v) (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny) =
         subst (λ w. Q.◌≤◌ (Q.◌-◌ q w) (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny)) (sym is)
           (Rational.lin under (reify Rational.atom) unfold Rational.follows in tt) in
-    ( subst (λ z. emb v - emb q ≤ z) bound (subst (λ z. z ≤ emb (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny)) (rat-sub v q) (rat_mono _ _ one))
-    , subst (λ z. emb q - emb v ≤ z) bound (subst (λ z. z ≤ emb (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny)) (rat-sub q v) (rat_mono _ _ two)) )
+    ( subst (λ z. emb v - emb q ≤ z) bound
+        (subst (λ z. z ≤ emb (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny))
+          (rat-sub v q) (rat_mono _ _ one))
+    , subst (λ z. emb q - emb v ≤ z) bound
+        (subst (λ z. z ≤ emb (Q.◌+◌ (Q.◌*◌ unit (Q.abs q)) tiny))
+          (rat-sub q v) (rat_mono _ _ two)) )
 
 -- ---- The constants, among the reals
 

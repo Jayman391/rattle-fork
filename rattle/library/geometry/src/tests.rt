@@ -1,2 +1,109 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+
+//! The expected numbers were computed apart from this crate, with 50 digits.
+
+use crate::{Mat4, Vec3, Vec4};
+use std::num::MaybeNan;
+
+/// A NaN is near nothing.
+fn is_near(found: MaybeNan<f64>, expected: f64) -> bool {
+    let off = found - MaybeNan::new(expected);
+    let most = MaybeNan::new(1.0e-14);
+    off <= most && -off <= most
+}
+
+fn are_near(found: Vec4, x: f64, y: f64, z: f64, w: f64) -> bool {
+    is_near(found.x, x) && is_near(found.y, y) && is_near(found.z, z) && is_near(found.w, w)
+}
+
+fn sample() -> Vec4 {
+    Vec4::new(1.0, 2.0, 3.0, 1.0)
+}
+
+#[test]
+#[partial]
+fn rotates_about_each_axis() {
+    assert!(are_near(Mat4::rotation_x(0.7) * sample(), 1.0, -0.40296868714409617, 3.5829619363288474, 1.0));
+    assert!(are_near(Mat4::rotation_y(0.7) * sample(), 2.6974952489975617, 2.0, 1.6503088746157744, 1.0));
+    assert!(are_near(Mat4::rotation_z(0.7) * sample(), -0.5235931871908935, 2.173902061806668, 3.0, 1.0));
+}
+
+#[test]
+#[partial]
+fn turns_counterclockwise() {
+    let quarter = 1.5707963267948966;
+    assert!(are_near(Mat4::rotation_x(quarter) * Vec4::new(0.0, 1.0, 0.0, 1.0), 0.0, 0.0, 1.0, 1.0));
+    assert!(are_near(Mat4::rotation_y(quarter) * Vec4::new(0.0, 0.0, 1.0, 1.0), 1.0, 0.0, 0.0, 1.0));
+    assert!(are_near(Mat4::rotation_z(quarter) * Vec4::new(1.0, 0.0, 0.0, 1.0), 0.0, 1.0, 0.0, 1.0));
+}
+
+#[test]
+#[partial]
+fn computes_the_entries_of_perspective() {
+    let it = Mat4::perspective(1.2, 1.75, 0.5, 100.0);
+    assert!(are_near(it.row0, 0.8352548269017727, 0.0, 0.0, 0.0));
+    assert!(are_near(it.row1, 0.0, 1.4616959470781021, 0.0, 0.0));
+    assert!(are_near(it.row2, 0.0, 0.0, -1.0100502512562815, -1.0050251256281406));
+    assert!(are_near(it.row3, 0.0, 0.0, -1.0, 0.0));
+}
+
+#[test]
+#[partial]
+fn sends_the_planes_to_the_ends_of_the_depth() {
+    let it = Mat4::perspective(1.2, 1.75, 0.5, 100.0);
+    let near = it.transform_point(Vec3::new(0.0, 0.0, -0.5)).divide_by_w();
+    let far = it.transform_point(Vec3::new(0.0, 0.0, -100.0)).divide_by_w();
+    assert!(is_near(near.z, -1.0) && is_near(far.z, 1.0));
+}
+
+#[test]
+#[partial]
+fn moves_points_but_not_directions() {
+    let by = Mat4::translation(Vec3::new(10.0, 20.0, 30.0));
+    let it = Vec3::new(1.0, 2.0, 3.0);
+    assert!(are_near(by.transform_point(it), 11.0, 22.0, 33.0, 1.0));
+    assert!(are_near(by.transform_direction(it), 1.0, 2.0, 3.0, 0.0));
+    assert!(are_near(Mat4::scaling(Vec3::new(2.0, 3.0, 4.0)).transform_point(it), 2.0, 6.0, 12.0, 1.0));
+}
+
+#[test]
+#[partial]
+fn applies_the_right_factor_first() {
+    let by = Mat4::translation(Vec3::new(10.0, 0.0, 0.0));
+    let twice = Mat4::scaling(Vec3::new(2.0, 2.0, 2.0));
+    assert!(are_near(by * twice * sample(), 12.0, 4.0, 6.0, 1.0));
+    assert!(are_near(twice * by * sample(), 22.0, 4.0, 6.0, 1.0));
+    assert!(are_near(by.transpose() * sample(), 1.0, 2.0, 3.0, 11.0));
+    assert!(are_near(Mat4::identity() * sample(), 1.0, 2.0, 3.0, 1.0));
+}
+
+#[test]
+#[partial]
+fn computes_with_vectors() {
+    let (a, b) = (Vec3::new(1.0, 2.0, 3.0), Vec3::new(4.0, 5.0, 7.0));
+    let across = Vec4::from_point(a.cross(b));
+    assert!(are_near(across, -1.0, 5.0, -3.0, 1.0));
+    assert!(is_near(a.dot(b), 35.0) && is_near(a.cross(b).dot(a), 0.0));
+    let mixed = Vec4::from_direction((a + b - a) * 2.0);
+    assert!(are_near(mixed, 8.0, 10.0, 14.0, 0.0));
+}
+
+#[test]
+#[partial]
+fn passes_nan_on() {
+    // Infinity over negative infinity
+    let depth = Mat4::perspective(1.0, 1.0, 1.0, f64::INFINITY).row2.z;
+    assert!(!(depth <= depth));
+}
+
+/// The example in README.md
+#[test]
+#[partial]
+fn shows_a_cube() {
+    let view = Mat4::translation(Vec3::new(0.0, 0.0, -5.0)) * Mat4::rotation_y(0.5);
+    let camera = Mat4::perspective(1.0, 16.0 / 9.0, 0.1, 100.0) * view;
+    let corner = camera.transform_point(Vec3::new(1.0, 1.0, 1.0)).divide_by_w();
+    let inside = |c: MaybeNan<f64>| MaybeNan::new(-1.0) <= c && c <= MaybeNan::new(1.0);
+    assert!(inside(corner.x) && inside(corner.y) && inside(corner.z));
+}
