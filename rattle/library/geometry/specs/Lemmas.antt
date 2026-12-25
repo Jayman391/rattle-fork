@@ -3,6 +3,7 @@
 
 pub mod Sums
 pub mod Dots
+pub mod Moves
 pub mod Trig
 pub mod Rows
 pub mod Quotients

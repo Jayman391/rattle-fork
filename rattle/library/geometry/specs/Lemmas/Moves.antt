@@ -1,0 +1,182 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Translation, scaling, the cross product and the division by w are near to the exact ones.
+from Rattle.geometry.specs use
+    apply, cross, difference, divide_by_w, dot4, negated, nothing, one, scaling, translation
+from Rattle.geometry.specs.Errors use Finite4, IsNear, largest, tiny, unit
+from Rattle.geometry.specs.Lemmas.Dots use dot4_is_near
+from Rattle.geometry.specs.Lemmas.Quotients use fits_in
+from Rattle.geometry.specs.Lemmas.Sums use Within, fused_near, near, product_near, rounded, within_abs
+from Rattle.geometry.specs.Moves use
+    CanCross, CanDivide, CanMove, CanScale, IsNearCross, IsNearDifference, IsNearMove, IsNearPlace,
+    IsNearQuotient, IsNearScale, cross_size
+from Rattle.geometry.types use vec3-Vec3 as Vec3, vec4-Vec4 as Vec4
+from RattleFloats.Proofs.ErrorFree use canonicalize_finite, in_range
+from RattleFloats.Proofs.FloatOps use div_val, neg_val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, multiple, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use HasVal, IsFinite, fl, val
+use RattleIeee.Arithmetic as F
+from RattleIeee.Float use Float, binary64
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use mul-inv, ℚ_algebra, ≤_antisymm
+from reals.Solver.Order use abs-mul, abs-neg, abs_nonneg, abs_of_nonneg, mul_cancel, neg-≤-abs, ≤-abs, ≤_refl
+from std.Path use ap, refl, subst, subst₂, sym, ◌∙◌, ◌≡◌
+
+-- ---- A row that is mostly 0 and 1
+
+val-nothing : val nothing ≡ 𝟘
+val-nothing = ≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
+
+val-one : val one ≡ 𝟙
+val-one = ≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
+
+once : (q : ℚ) → val one * q ≡ q
+once q = lin (multiple q val-one) (reify atom) unfold follows in tt
+
+never : (q : ℚ) → val nothing * q ≡ 𝟘
+never q = lin (multiple q val-nothing) (reify atom) unfold follows in tt
+
+abs-zero : abs 𝟘 ≡ 𝟘
+abs-zero = abs_of_nonneg ℚ_algebra 𝟘 (≤_refl ℚ_algebra 𝟘)
+
+-- p, q, r and s are the row's products, and `size` and `exact` are the sums of their sizes and of them.
+row_near : (a v : Vec4) (p q r s size exact : ℚ) → Finite4 a → Finite4 v
+    → val a.x * val v.x ≡ p → val a.y * val v.y ≡ q → val a.z * val v.z ≡ r → val a.w * val v.w ≡ s
+    → abs p + abs q + abs r + abs s ≡ size → p + q + r + s ≡ exact → size ≤ largest
+    → IsNear (nat 5) size exact (dot4 a v)
+row_near a v p q r s size exact A V P Q R S sizes sums small =
+    let all = (λ i. abs (P i) + abs (Q i) + abs (R i) + abs (S i)) ∙ sizes in
+    let total = (λ i. P i + Q i + R i + S i) ∙ sums in
+    subst₂ (λ m e. IsNear (nat 5) m e (dot4 a v)) all total
+      (dot4_is_near a v (A, V, subst (λ m. m ≤ largest) (sym all) small))
+
+abbrev Sums : (z p s : ℚ) → Type 0
+Sums z p s =
+    (p + z + z + s ≡ p + s) × (z + p + z + s ≡ p + s) × (z + z + p + s ≡ p + s)
+    × (p + z + z + z ≡ p) × (z + p + z + z ≡ p) × (z + z + p + z ≡ p) × (z + z + z + p ≡ p)
+
+four_sizes : (z p s : ℚ) → z ≡ 𝟘 → Sums z p s
+four_sizes z p s is =
+    ( lin is (reify atom) unfold follows in tt, lin is (reify atom) unfold follows in tt
+    , lin is (reify atom) unfold follows in tt, lin is (reify atom) unfold follows in tt
+    , lin is (reify atom) unfold follows in tt, lin is (reify atom) unfold follows in tt
+    , lin is (reify atom) unfold follows in tt )
+
+mod _ (by : Vec3) (v : Vec4) where
+  abbrev x : ℚ
+  x = val v.x
+
+  abbrev y : ℚ
+  y = val v.y
+
+  abbrev z : ℚ
+  z = val v.z
+
+  abbrev w : ℚ
+  w = val v.w
+
+  sizes : (p s : ℚ) → Sums (abs 𝟘) (abs p) (abs s)
+  sizes p s = four_sizes (abs 𝟘) (abs p) (abs s) abs-zero
+
+  sums : (p s : ℚ) → Sums 𝟘 p s
+  sums p s = four_sizes 𝟘 p s refl
+
+  last : Finite4 v → abs w ≤ largest
+      → IsNear (nat 5) (abs w) w (dot4 (record { x = nothing; y = nothing; z = nothing; w = one }) v)
+  last V small =
+      row_near _ v 𝟘 𝟘 𝟘 w _ _ (tt, tt, tt, tt) V (never x) (never y) (never z) (once w)
+        (sizes w 𝟘).6 (sums w 𝟘).6 small
+
+  pub translation_is_near : CanMove by v → IsNearMove by v (apply (translation by) v)
+  translation_is_near ((bx, by', bz), V, X, Y, Z, W) =
+      ( row_near _ v x 𝟘 𝟘 (val by.x * w) _ _ (tt, tt, tt, bx) V (once x) (never y) (never z) refl
+          (sizes x (val by.x * w)).0 (sums x (val by.x * w)).0 X
+      , row_near _ v 𝟘 y 𝟘 (val by.y * w) _ _ (tt, tt, tt, by') V (never x) (once y) (never z) refl
+          (sizes y (val by.y * w)).1 (sums y (val by.y * w)).1 Y
+      , row_near _ v 𝟘 𝟘 z (val by.z * w) _ _ (tt, tt, tt, bz) V (never x) (never y) (once z) refl
+          (sizes z (val by.z * w)).2 (sums z (val by.z * w)).2 Z
+      , last V W )
+
+  pub scaling_is_near : CanScale by v → IsNearScale by v (apply (scaling by) v)
+  scaling_is_near ((bx, by', bz), V, X, Y, Z, W) =
+      ( row_near _ v (val by.x * x) 𝟘 𝟘 𝟘 _ _ (bx, tt, tt, tt) V refl (never y) (never z) (never w)
+          (sizes (val by.x * x) 𝟘).3 (sums (val by.x * x) 𝟘).3 X
+      , row_near _ v 𝟘 (val by.y * y) 𝟘 𝟘 _ _ (tt, by', tt, tt) V (never x) refl (never z) (never w)
+          (sizes (val by.y * y) 𝟘).4 (sums (val by.y * y) 𝟘).4 Y
+      , row_near _ v 𝟘 𝟘 (val by.z * z) 𝟘 _ _ (tt, tt, bz, tt) V (never x) (never y) refl (never w)
+          (sizes (val by.z * z) 𝟘).5 (sums (val by.z * z) 𝟘).5 Z
+      , last V W )
+
+-- ---- The cross product
+
+negated_val : (x : Float) → IsFinite x → HasVal (negated x) (neg (val x))
+negated_val x finite =
+    let (is_finite, value) = neg_val x finite in
+    subst (λ r. HasVal r (neg (val x))) (sym (canonicalize_finite _ is_finite)) (is_finite, value)
+
+opposite : (r p e : ℚ) → abs (r - p) ≤ e → abs (neg r - neg p) ≤ e
+opposite r p e h =
+    let q = within_abs (r - p) in
+    near _ _
+      ( lin (q.1 & h) (reify atom) unfold follows in tt
+      , lin (q.0 & h) (reify atom) unfold follows in tt )
+
+difference_near : (a b c d : Float) → IsFinite a → IsFinite b → IsFinite c → IsFinite d
+    → cross_size a b c d ≤ largest → IsNearDifference a b c d (difference a b c d)
+difference_near a b c d A B C D small =
+    let p = val a * val b in
+    let q = val c * val d in
+    let P0 = abs_nonneg ℚ_algebra p in
+    let (t_fin, t_near) = product_near c d C D (lin (small & P0) (reify atom) unfold follows in tt) in
+    let (n_fin, n_val) = negated_val (F.mul binary64 c d) t_fin in
+    let turned : IsNear 𝟙 (abs q) (neg q) (negated (F.mul binary64 c d)) =
+        ( n_fin
+        , subst (λ v. abs (v - neg q) ≤ 𝟙 * (unit * abs q + tiny)) (sym n_val) (opposite _ _ _ t_near) ) in
+    let held : Within (neg q) (abs q) =
+        let s = within_abs q in
+        ( lin s.1 (reify atom) unfold follows in tt, lin s.0 (reify atom) unfold follows in tt ) in
+    subst₂ (λ m e. IsNear (5 // 2) m e (difference a b c d))
+      (ring (reify atom) unfold alike in tt) (ring (reify atom) unfold alike in tt)
+      (fused_near 𝟙 (5 // 2) a b _ (abs q) (neg q) (unfold computes in tt) (unfold computes in tt)
+        (unfold computes in tt) A B held turned (lin small (reify atom) unfold follows in tt))
+
+pub cross_is_near : (a b : Vec3) → CanCross a b → IsNearCross a b (cross a b)
+cross_is_near a b ((ax, ay, az), (bx, by, bz), X, Y, Z) =
+    ( difference_near a.y b.z a.z b.y ay bz az by X
+    , difference_near a.z b.x a.x b.z az bx ax bz Y
+    , difference_near a.x b.y a.y b.x ax by ay bx Z )
+
+-- ---- Division by w
+
+size_positive : (d : ℚ) → ¬ (d ≡ 𝟘) → 𝟘 < abs d
+size_positive d some none =
+    let q = within_abs d in
+    some (≤_antisymm _ _ (lin (q.0 & none) (reify atom) unfold follows in tt)
+      (lin (q.1 & none) (reify atom) unfold follows in tt))
+
+quotient_near : (a w : Float) → IsFinite a → IsFinite w → ¬ (val w ≡ 𝟘)
+    → abs (val a) ≤ largest * abs (val w) → IsNearQuotient a w (F.div binary64 a w)
+quotient_near a w A W some small =
+    let d = val w in
+    let q = val a / d in
+    let whole : q * d ≡ val a = lin (multiple (val a) (mul-inv d some)) (reify atom) unfold follows in tt in
+    let sizes : abs q * abs d ≡ abs (val a) = sym (abs-mul ℚ_algebra q d) ∙ ap abs whole in
+    let D0 = abs_nonneg ℚ_algebra d in
+    let q_small : abs q ≤ largest =
+        mul_cancel ℚ_algebra _ _ _ (size_positive d some)
+          (lin (sizes & small) (reify atom) unfold follows in tt) in
+    let held = within_abs q in
+    let (finite, value) = div_val binary64 a w A W some
+          (in_range q (fits_in q (abs q) held (abs_nonneg ℚ_algebra q) q_small)) in
+    let v = fl binary64 q in
+    let off : abs (v - q) ≤ unit * abs q + tiny = near _ _ (rounded q (abs q) held) in
+    let across : abs (v * d - val a) ≡ abs (v - q) * abs d =
+        ap abs (lin whole (reify atom) unfold follows in tt) ∙ abs-mul ℚ_algebra (v - q) d in
+    ( finite
+    , subst (λ r. abs (r * d - val a) ≤ unit * abs (val a) + tiny * abs d) (sym value)
+        (lin (across & off ✕ D0 & multiple unit sizes) (reify atom) unfold follows in tt) )
+
+pub divide_by_w_is_near : (v : Vec4) → CanDivide v → IsNearPlace v (divide_by_w v)
+divide_by_w_is_near v ((x, y, z, w), some, X, Y, Z) =
+    (quotient_near v.x v.w x w some X, quotient_near v.y v.w y w some Y, quotient_near v.z v.w z w some Z)

@@ -1,0 +1,79 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What it means for a moved, scaled, crossed or divided vector to be near the exact one. All of this is rational.
+from Rattle.geometry.specs.Errors use Finite3, Finite4, IsNear, largest, tiny, unit
+from Rattle.geometry.types use vec3-Vec3 as Vec3, vec4-Vec4 as Vec4
+from RattleFloats.Value use IsFinite, val
+from RattleIeee.Float use Float
+from reals.Rational.Rat use abs, nat, ℚ, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from std.Path use ◌≡◌
+
+-- ---- Translation: a + k w on each axis. A point has a w of 1.
+
+abbrev pub move_size : (a k w : Float) → ℚ
+move_size a k w = abs (val a) + abs (val k * val w)
+
+abbrev pub CanMove : (by : Vec3) (v : Vec4) → Type 0
+CanMove by v =
+    Finite3 by × Finite4 v
+    × (move_size v.x by.x v.w ≤ largest) × (move_size v.y by.y v.w ≤ largest)
+    × (move_size v.z by.z v.w ≤ largest) × (abs (val v.w) ≤ largest)
+
+abbrev pub IsNearMove : (by : Vec3) (v result : Vec4) → Type 0
+IsNearMove by v result =
+    IsNear (nat 5) (move_size v.x by.x v.w) (val v.x + val by.x * val v.w) result.x
+    × IsNear (nat 5) (move_size v.y by.y v.w) (val v.y + val by.y * val v.w) result.y
+    × IsNear (nat 5) (move_size v.z by.z v.w) (val v.z + val by.z * val v.w) result.z
+    × IsNear (nat 5) (abs (val v.w)) (val v.w) result.w
+
+-- ---- Scaling: k a on each axis
+
+abbrev pub CanScale : (by : Vec3) (v : Vec4) → Type 0
+CanScale by v =
+    Finite3 by × Finite4 v
+    × (abs (val by.x * val v.x) ≤ largest) × (abs (val by.y * val v.y) ≤ largest)
+    × (abs (val by.z * val v.z) ≤ largest) × (abs (val v.w) ≤ largest)
+
+abbrev pub IsNearScale : (by : Vec3) (v result : Vec4) → Type 0
+IsNearScale by v result =
+    IsNear (nat 5) (abs (val by.x * val v.x)) (val by.x * val v.x) result.x
+    × IsNear (nat 5) (abs (val by.y * val v.y)) (val by.y * val v.y) result.y
+    × IsNear (nat 5) (abs (val by.z * val v.z)) (val by.z * val v.z) result.z
+    × IsNear (nat 5) (abs (val v.w)) (val v.w) result.w
+
+-- ---- The cross product, each part of which is a b - c d
+
+abbrev pub cross_size : (a b c d : Float) → ℚ
+cross_size a b c d = abs (val a * val b) + abs (val c * val d)
+
+abbrev pub CanCross : (a b : Vec3) → Type 0
+CanCross a b =
+    Finite3 a × Finite3 b
+    × (cross_size a.y b.z a.z b.y ≤ largest) × (cross_size a.z b.x a.x b.z ≤ largest)
+    × (cross_size a.x b.y a.y b.x ≤ largest)
+
+abbrev pub IsNearDifference : (a b c d result : Float) → Type 0
+IsNearDifference a b c d result =
+    IsNear (5 // 2) (cross_size a b c d) (val a * val b - val c * val d) result
+
+abbrev pub IsNearCross : (a b result : Vec3) → Type 0
+IsNearCross a b result =
+    IsNearDifference a.y b.z a.z b.y result.x × IsNearDifference a.z b.x a.x b.z result.y
+    × IsNearDifference a.x b.y a.y b.x result.z
+
+-- ---- Division by w. The bound is multiplied out by w, so nothing here divides.
+
+abbrev pub CanDivide : Vec4 → Type 0
+CanDivide v =
+    Finite4 v × ¬ (val v.w ≡ 𝟘)
+    × (abs (val v.x) ≤ largest * abs (val v.w)) × (abs (val v.y) ≤ largest * abs (val v.w))
+    × (abs (val v.z) ≤ largest * abs (val v.w))
+
+abbrev pub IsNearQuotient : (a w result : Float) → Type 0
+IsNearQuotient a w result =
+    IsFinite result × (abs (val result * val w - val a) ≤ unit * abs (val a) + tiny * abs (val w))
+
+abbrev pub IsNearPlace : (v : Vec4) (result : Vec3) → Type 0
+IsNearPlace v result =
+    IsNearQuotient v.x v.w result.x × IsNearQuotient v.y v.w result.y × IsNearQuotient v.z v.w result.z
