@@ -1,0 +1,60 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::Vec3;
+use std::num::MaybeNan;
+
+/// A place in homogeneous coordinates, which stands for (x / w, y / w, z / w). A direction has a w of 0.
+#[derive(Clone, Copy)]
+pub struct Vec4 {
+    pub x: MaybeNan<f64>,
+    pub y: MaybeNan<f64>,
+    pub z: MaybeNan<f64>,
+    pub w: MaybeNan<f64>,
+}
+
+impl Vec4 {
+    pub fn new(x: f64, y: f64, z: f64, w: f64) -> Vec4
+        ensures {
+            result ≡ specs.vec4 (specs.number x) (specs.number y) (specs.number z) (specs.number w)
+        }
+    {
+        Vec4 { x: MaybeNan::new(x), y: MaybeNan::new(y), z: MaybeNan::new(z), w: MaybeNan::new(w) }
+    }
+
+    pub fn from_point(point: Vec3) -> Vec4
+        ensures { result ≡ specs.of_point point }
+    {
+        Vec4 { x: point.x, y: point.y, z: point.z, w: 1.0 }
+    }
+
+    pub fn from_direction(direction: Vec3) -> Vec4
+        ensures { result ≡ specs.of_direction direction }
+    {
+        Vec4 { x: direction.x, y: direction.y, z: direction.z, w: 0.0 }
+    }
+
+    /// The products are added from left to right, and each step rounds once.
+    pub fn dot(self, other: Vec4) -> MaybeNan<f64>
+        ensures { result ≡ specs.dot4 self other }
+    {
+        self.w.mul_add(
+            other.w,
+            self.z.mul_add(other.z, self.y.mul_add(other.y, self.x * other.x)),
+        )
+    }
+
+    /// The first three parts, as they are.
+    pub fn xyz(self) -> Vec3
+        ensures { result ≡ specs.vec3 self.x self.y self.z }
+    {
+        Vec3 { x: self.x, y: self.y, z: self.z }
+    }
+
+    /// The point that it stands for. After a perspective, this is what makes far things small.
+    pub fn divide_by_w(self) -> Vec3
+        ensures { result ≡ specs.divide_by_w self }
+    {
+        Vec3 { x: self.x / self.w, y: self.y / self.w, z: self.z / self.w }
+    }
+}

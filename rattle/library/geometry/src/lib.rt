@@ -1,0 +1,17 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+//! Points, directions and transforms of 3D space in `f64`, whose contracts say how each entry is rounded.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod mat4;
+#[cfg(test)]
+mod tests;
+mod vec3;
+mod vec4;
+
+pub use mat4::Mat4;
+pub use vec3::Vec3;
+pub use vec4::Vec4;

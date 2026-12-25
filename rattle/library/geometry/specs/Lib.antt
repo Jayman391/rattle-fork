@@ -1,0 +1,159 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What each function computes, one rounding at a time. `Errors` says how near that is to the exact transform.
+from Rattle.core.specs.Numbers.Elementary use Near64
+use Rattle.core.specs.Numbers.Elementary as Elementary
+from Rattle.geometry.types use mat4-Mat4 as Mat4, vec3-Vec3 as Vec3, vec4-Vec4 as Vec4
+use RattleIeee.Arithmetic as F
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use Float, binary64, canonicalize, neg
+from std.Path use ◌≡◌
+
+-- A `MaybeNan` keeps no bits of a NaN.
+abbrev pub number : Float → Float
+number = canonicalize
+
+abbrev pub negated : Float → Float
+negated x = canonicalize (neg x)
+
+abbrev pub nothing : Float
+nothing = of_bits binary64 0
+
+abbrev pub one : Float
+one = of_bits binary64 0x3ff0000000000000
+
+abbrev pub vec3 : (x y z : Float) → Vec3
+vec3 x y z = record { x = x; y = y; z = z }
+
+abbrev pub vec4 : (x y z w : Float) → Vec4
+vec4 x y z w = record { x = x; y = y; z = z; w = w }
+
+abbrev pub mat4 : (row0 row1 row2 row3 : Vec4) → Mat4
+mat4 row0 row1 row2 row3 = record { row0 = row0; row1 = row1; row2 = row2; row3 = row3 }
+
+-- ---- Vectors
+
+abbrev plus : Float → Float → Float
+plus = F.add binary64
+
+abbrev minus : Float → Float → Float
+minus = F.sub binary64
+
+abbrev times : Float → Float → Float
+times = F.mul binary64
+
+abbrev over : Float → Float → Float
+over = F.div binary64
+
+-- a * b + c, rounded once
+abbrev fused : (a b c : Float) → Float
+fused = F.mul_add binary64
+
+abbrev pub add3 : Vec3 → Vec3 → Vec3
+add3 a b = vec3 (plus a.x b.x) (plus a.y b.y) (plus a.z b.z)
+
+abbrev pub sub3 : Vec3 → Vec3 → Vec3
+sub3 a b = vec3 (minus a.x b.x) (minus a.y b.y) (minus a.z b.z)
+
+abbrev pub neg3 : Vec3 → Vec3
+neg3 a = vec3 (negated a.x) (negated a.y) (negated a.z)
+
+abbrev pub scale3 : Vec3 → Float → Vec3
+scale3 a k = vec3 (times a.x k) (times a.y k) (times a.z k)
+
+abbrev pub dot3 : Vec3 → Vec3 → Float
+dot3 a b = fused a.z b.z (fused a.y b.y (times a.x b.x))
+
+-- a * b - c * d
+abbrev pub difference : (a b c d : Float) → Float
+difference a b c d = fused a b (negated (times c d))
+
+abbrev pub cross : Vec3 → Vec3 → Vec3
+cross a b =
+    vec3 (difference a.y b.z a.z b.y) (difference a.z b.x a.x b.z) (difference a.x b.y a.y b.x)
+
+abbrev pub dot4 : Vec4 → Vec4 → Float
+dot4 a b = fused a.w b.w (fused a.z b.z (fused a.y b.y (times a.x b.x)))
+
+abbrev pub of_point : Vec3 → Vec4
+of_point p = vec4 p.x p.y p.z one
+
+abbrev pub of_direction : Vec3 → Vec4
+of_direction p = vec4 p.x p.y p.z nothing
+
+abbrev pub divide_by_w : Vec4 → Vec3
+divide_by_w a = vec3 (over a.x a.w) (over a.y a.w) (over a.z a.w)
+
+-- ---- Matrices
+
+abbrev pub identity : Mat4
+identity =
+    mat4 (vec4 one nothing nothing nothing) (vec4 nothing one nothing nothing)
+      (vec4 nothing nothing one nothing) (vec4 nothing nothing nothing one)
+
+abbrev pub translation : Vec3 → Mat4
+translation by =
+    mat4 (vec4 one nothing nothing by.x) (vec4 nothing one nothing by.y)
+      (vec4 nothing nothing one by.z) (vec4 nothing nothing nothing one)
+
+abbrev pub scaling : Vec3 → Mat4
+scaling by =
+    mat4 (vec4 by.x nothing nothing nothing) (vec4 nothing by.y nothing nothing)
+      (vec4 nothing nothing by.z nothing) (vec4 nothing nothing nothing one)
+
+abbrev pub transpose : Mat4 → Mat4
+transpose a =
+    mat4 (vec4 a.row0.x a.row1.x a.row2.x a.row3.x) (vec4 a.row0.y a.row1.y a.row2.y a.row3.y)
+      (vec4 a.row0.z a.row1.z a.row2.z a.row3.z) (vec4 a.row0.w a.row1.w a.row2.w a.row3.w)
+
+abbrev pub apply : Mat4 → Vec4 → Vec4
+apply a v = vec4 (dot4 a.row0 v) (dot4 a.row1 v) (dot4 a.row2 v) (dot4 a.row3 v)
+
+-- Each row of the product is that row of `a` times the columns of `b`.
+abbrev pub compose : (a b : Mat4) → Mat4
+compose a b =
+    let columns = transpose b in
+    mat4 (apply columns a.row0) (apply columns a.row1) (apply columns a.row2) (apply columns a.row3)
+
+-- ---- Rotations, given a sine and a cosine
+
+abbrev pub about_x : (s c : Float) → Mat4
+about_x s c =
+    mat4 (vec4 one nothing nothing nothing) (vec4 nothing c (negated s) nothing)
+      (vec4 nothing s c nothing) (vec4 nothing nothing nothing one)
+
+abbrev pub about_y : (s c : Float) → Mat4
+about_y s c =
+    mat4 (vec4 c nothing s nothing) (vec4 nothing one nothing nothing)
+      (vec4 (negated s) nothing c nothing) (vec4 nothing nothing nothing one)
+
+abbrev pub about_z : (s c : Float) → Mat4
+about_z s c =
+    mat4 (vec4 c (negated s) nothing nothing) (vec4 s c nothing nothing)
+      (vec4 nothing nothing one nothing) (vec4 nothing nothing nothing one)
+
+-- The library's sine and cosine, which are as near to the real ones as `Near64` says.
+abbrev pub IsRotation : (about : (s c : Float) → Mat4) → (angle : Float) → Mat4 → Type 0
+IsRotation about angle result =
+    (s : Float) × (c : Float) × Near64 (Elementary.sin angle) s × Near64 (Elementary.cos angle) c
+    × (result ≡ about (number s) (number c))
+
+-- ---- Perspective, given the tangent of half the field of view
+
+abbrev pub half : Float → Float
+half angle = fused angle (of_bits binary64 0x3fe0000000000000) nothing
+
+abbrev pub frustum : (tangent aspect near far : Float) → Mat4
+frustum tangent aspect near far =
+    let focal = over one tangent in
+    let depth = minus near far in
+    mat4 (vec4 (over focal aspect) nothing nothing nothing) (vec4 nothing focal nothing nothing)
+      (vec4 nothing nothing (over (plus far near) depth) (over (times (plus far far) near) depth))
+      (vec4 nothing nothing (negated one) nothing)
+
+abbrev pub IsPerspective : (field_of_view aspect near far : Float) → Mat4 → Type 0
+IsPerspective field_of_view aspect near far result =
+    (angle : Float) × (t : Float) × (number angle ≡ half field_of_view)
+    × Near64 (Elementary.tan angle) t
+    × (result ≡ frustum (number t) (number aspect) (number near) (number far))

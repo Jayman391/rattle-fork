@@ -1,0 +1,167 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::{Vec3, Vec4};
+use std::num::MaybeNan;
+use std::ops::Mul;
+
+const ZERO: MaybeNan<f64> = 0.0;
+const ONE: MaybeNan<f64> = 1.0;
+
+/// A transform, as four rows. It multiplies a column from the left, so `a * b` does `b` first.
+#[derive(Clone, Copy)]
+pub struct Mat4 {
+    pub row0: Vec4,
+    pub row1: Vec4,
+    pub row2: Vec4,
+    pub row3: Vec4,
+}
+
+impl Mat4 {
+    pub fn identity() -> Mat4
+        ensures { result ≡ specs.identity }
+    {
+        Mat4 {
+            row0: Vec4 { x: ONE, y: ZERO, z: ZERO, w: ZERO },
+            row1: Vec4 { x: ZERO, y: ONE, z: ZERO, w: ZERO },
+            row2: Vec4 { x: ZERO, y: ZERO, z: ONE, w: ZERO },
+            row3: Vec4 { x: ZERO, y: ZERO, z: ZERO, w: ONE },
+        }
+    }
+
+    /// It moves points, and leaves directions as they are.
+    pub fn translation(by: Vec3) -> Mat4
+        ensures { result ≡ specs.translation by }
+    {
+        Mat4 {
+            row0: Vec4 { x: ONE, y: ZERO, z: ZERO, w: by.x },
+            row1: Vec4 { x: ZERO, y: ONE, z: ZERO, w: by.y },
+            row2: Vec4 { x: ZERO, y: ZERO, z: ONE, w: by.z },
+            row3: Vec4 { x: ZERO, y: ZERO, z: ZERO, w: ONE },
+        }
+    }
+
+    /// It stretches by its own factor along each axis.
+    pub fn scaling(by: Vec3) -> Mat4
+        ensures { result ≡ specs.scaling by }
+    {
+        Mat4 {
+            row0: Vec4 { x: by.x, y: ZERO, z: ZERO, w: ZERO },
+            row1: Vec4 { x: ZERO, y: by.y, z: ZERO, w: ZERO },
+            row2: Vec4 { x: ZERO, y: ZERO, z: by.z, w: ZERO },
+            row3: Vec4 { x: ZERO, y: ZERO, z: ZERO, w: ONE },
+        }
+    }
+
+    /// A turn about the x axis by an angle in radians, which takes y towards z.
+    pub fn rotation_x(angle: f64) -> Mat4
+        ensures { specs.IsRotation specs.about_x angle result }
+    {
+        let (sin, cos) = angle.sin_cos();
+        let (s, c) = (MaybeNan::new(sin), MaybeNan::new(cos));
+        Mat4 {
+            row0: Vec4 { x: ONE, y: ZERO, z: ZERO, w: ZERO },
+            row1: Vec4 { x: ZERO, y: c, z: -s, w: ZERO },
+            row2: Vec4 { x: ZERO, y: s, z: c, w: ZERO },
+            row3: Vec4 { x: ZERO, y: ZERO, z: ZERO, w: ONE },
+        }
+    }
+
+    /// A turn about the y axis by an angle in radians, which takes z towards x.
+    pub fn rotation_y(angle: f64) -> Mat4
+        ensures { specs.IsRotation specs.about_y angle result }
+    {
+        let (sin, cos) = angle.sin_cos();
+        let (s, c) = (MaybeNan::new(sin), MaybeNan::new(cos));
+        Mat4 {
+            row0: Vec4 { x: c, y: ZERO, z: s, w: ZERO },
+            row1: Vec4 { x: ZERO, y: ONE, z: ZERO, w: ZERO },
+            row2: Vec4 { x: -s, y: ZERO, z: c, w: ZERO },
+            row3: Vec4 { x: ZERO, y: ZERO, z: ZERO, w: ONE },
+        }
+    }
+
+    /// A turn about the z axis by an angle in radians, which takes x towards y.
+    pub fn rotation_z(angle: f64) -> Mat4
+        ensures { specs.IsRotation specs.about_z angle result }
+    {
+        let (sin, cos) = angle.sin_cos();
+        let (s, c) = (MaybeNan::new(sin), MaybeNan::new(cos));
+        Mat4 {
+            row0: Vec4 { x: c, y: -s, z: ZERO, w: ZERO },
+            row1: Vec4 { x: s, y: c, z: ZERO, w: ZERO },
+            row2: Vec4 { x: ZERO, y: ZERO, z: ONE, w: ZERO },
+            row3: Vec4 { x: ZERO, y: ZERO, z: ZERO, w: ONE },
+        }
+    }
+
+    /// What a camera at the origin sees that looks along -z, as in OpenGL. The field of view is the whole angle from
+    /// the bottom to the top, in radians, and `aspect` is the width over the height. After `divide_by_w`, what is in
+    /// view goes from -1 to 1 on each axis, and depth from -1 at `near` to 1 at `far`.
+    pub fn perspective(field_of_view: f64, aspect: f64, near: f64, far: f64) -> Mat4
+        ensures { specs.IsPerspective field_of_view aspect near far result }
+    {
+        let half = field_of_view.mul_add(0.5, 0.0);
+        let focal = ONE / MaybeNan::new(half.tan());
+        let (near, far) = (MaybeNan::new(near), MaybeNan::new(far));
+        let depth = near - far;
+        Mat4 {
+            row0: Vec4 { x: focal / MaybeNan::new(aspect), y: ZERO, z: ZERO, w: ZERO },
+            row1: Vec4 { x: ZERO, y: focal, z: ZERO, w: ZERO },
+            row2: Vec4 { x: ZERO, y: ZERO, z: (far + near) / depth, w: (far + far) * near / depth },
+            row3: Vec4 { x: ZERO, y: ZERO, z: -ONE, w: ZERO },
+        }
+    }
+
+    pub fn transpose(self) -> Mat4
+        ensures { result ≡ specs.transpose self }
+    {
+        let (a, b, c, d) = (self.row0, self.row1, self.row2, self.row3);
+        Mat4 {
+            row0: Vec4 { x: a.x, y: b.x, z: c.x, w: d.x },
+            row1: Vec4 { x: a.y, y: b.y, z: c.y, w: d.y },
+            row2: Vec4 { x: a.z, y: b.z, z: c.z, w: d.z },
+            row3: Vec4 { x: a.w, y: b.w, z: c.w, w: d.w },
+        }
+    }
+
+    /// Where a point goes.
+    pub fn transform_point(self, point: Vec3) -> Vec4
+        ensures { result ≡ specs.apply self (specs.of_point point) }
+    {
+        self * Vec4::from_point(point)
+    }
+
+    /// Where a direction goes. A translation doesn't change it.
+    pub fn transform_direction(self, direction: Vec3) -> Vec4
+        ensures { result ≡ specs.apply self (specs.of_direction direction) }
+    {
+        self * Vec4::from_direction(direction)
+    }
+}
+
+impl Mul<Vec4> for Mat4 {
+    type Output = Vec4;
+
+    ghost gives = { λ a v result. result ≡ specs.apply a v };
+
+    fn mul(self, v: Vec4) -> Vec4 {
+        Vec4 { x: self.row0.dot(v), y: self.row1.dot(v), z: self.row2.dot(v), w: self.row3.dot(v) }
+    }
+}
+
+impl Mul for Mat4 {
+    type Output = Mat4;
+
+    ghost gives = { λ a b result. result ≡ specs.compose a b };
+
+    fn mul(self, other: Mat4) -> Mat4 {
+        let columns = other.transpose();
+        Mat4 {
+            row0: columns * self.row0,
+            row1: columns * self.row1,
+            row2: columns * self.row2,
+            row3: columns * self.row3,
+        }
+    }
+}

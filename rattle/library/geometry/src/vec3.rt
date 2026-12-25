@@ -1,0 +1,81 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+
+use std::num::MaybeNan;
+use std::ops::{Add, Mul, Neg, Sub};
+
+/// A point, or a direction with a length.
+#[derive(Clone, Copy)]
+pub struct Vec3 {
+    pub x: MaybeNan<f64>,
+    pub y: MaybeNan<f64>,
+    pub z: MaybeNan<f64>,
+}
+
+impl Vec3 {
+    pub fn new(x: f64, y: f64, z: f64) -> Vec3
+        ensures { result ≡ specs.vec3 (specs.number x) (specs.number y) (specs.number z) }
+    {
+        Vec3 { x: MaybeNan::new(x), y: MaybeNan::new(y), z: MaybeNan::new(z) }
+    }
+
+    /// The products are added from left to right, and each step rounds once.
+    pub fn dot(self, other: Vec3) -> MaybeNan<f64>
+        ensures { result ≡ specs.dot3 self other }
+    {
+        self.z.mul_add(other.z, self.y.mul_add(other.y, self.x * other.x))
+    }
+
+    /// Right-handed: x cross y is z.
+    pub fn cross(self, other: Vec3) -> Vec3
+        ensures { result ≡ specs.cross self other }
+    {
+        Vec3 {
+            x: self.y.mul_add(other.z, -(self.z * other.y)),
+            y: self.z.mul_add(other.x, -(self.x * other.z)),
+            z: self.x.mul_add(other.y, -(self.y * other.x)),
+        }
+    }
+}
+
+impl Add for Vec3 {
+    type Output = Vec3;
+
+    ghost gives = { λ a b result. result ≡ specs.add3 a b };
+
+    fn add(self, other: Vec3) -> Vec3 {
+        Vec3 { x: self.x + other.x, y: self.y + other.y, z: self.z + other.z }
+    }
+}
+
+impl Sub for Vec3 {
+    type Output = Vec3;
+
+    ghost gives = { λ a b result. result ≡ specs.sub3 a b };
+
+    fn sub(self, other: Vec3) -> Vec3 {
+        Vec3 { x: self.x - other.x, y: self.y - other.y, z: self.z - other.z }
+    }
+}
+
+impl Neg for Vec3 {
+    type Output = Vec3;
+
+    ghost gives = { λ a result. result ≡ specs.neg3 a };
+
+    fn neg(self) -> Vec3 {
+        Vec3 { x: -self.x, y: -self.y, z: -self.z }
+    }
+}
+
+/// Each part times the same number.
+impl Mul<f64> for Vec3 {
+    type Output = Vec3;
+
+    ghost gives = { λ a factor result. result ≡ specs.scale3 a (specs.number factor) };
+
+    fn mul(self, factor: f64) -> Vec3 {
+        let factor = MaybeNan::new(factor);
+        Vec3 { x: self.x * factor, y: self.y * factor, z: self.z * factor }
+    }
+}
