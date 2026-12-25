@@ -1,0 +1,193 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Rounded quotients, for numbers far from 0 and from overflowing, where rounding is off by a share of the result.
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ◌^◌
+from Rattle.geometry.specs.Errors use tiny, unit
+from Rattle.geometry.specs.Lemmas.Sums use
+    Within, reaches, rounded, unit_nonneg, unit_small
+from RattleFloats.Proofs.ErrorFree use in_range
+from RattleFloats.Proofs.FloatOps use div_val
+from RattleFloats.Solve.Rat use atom, follows, lin, multiple, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, fl, val
+use RattleIeee.Arithmetic as F
+from RattleIeee.Float use Float, binary64
+from reals.Rational.Rat use computes, inv, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌//◌, ◌<◌, ◌≤◌
+from reals.Rational.RatLaws use mul-inv, ℚ_algebra
+from reals.Solver.Order use mul_cancel
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub least : ℚ
+least = 1 // (2 ^ 1000)
+
+abbrev pub most : ℚ
+most = nat (2 ^ 1000)
+
+-- One rounding, and a little for the results near 0
+abbrev pub slip : ℚ
+slip = 1001 // 1000 * unit
+
+tiny_beside : tiny ≤ 1 // 1000 * (unit * least)
+tiny_beside = unfold computes in tt
+
+-- x is within c roundings of a, which is not negative.
+abbrev pub Near : (c a x : ℚ) → Type 0
+Near c a x = Within (x - a) (c * (unit * a))
+
+pub rounds : (q size : ℚ) → Within q size → least ≤ size → Within (fl binary64 q - q) (slip * size)
+rounds q size held far =
+    let r = rounded q size held in
+    let share = unit_nonneg ✕ far in
+    ( lin (r.0 & share & tiny_beside) (reify atom) unfold follows in tt
+    , lin (r.1 & share & tiny_beside) (reify atom) unfold follows in tt )
+
+pub fits_in : (q size : ℚ) → Within q size → 𝟘 ≤ size → size ≤ most → reals.Rational.Rat.abs q ≤ nat (2 ^ 1020)
+fits_in q size held S small =
+    reaches q size small
+      ( lin (held.0 & S) (reify atom) unfold follows in tt
+      , lin (held.1 & S) (reify atom) unfold follows in tt )
+
+-- ---- The arithmetic of a quotient: q d = p, where p is near P and d is near D, and v is q rounded
+
+mod _ (u a b c P D p d q v : ℚ) (U : 𝟘 ≤ u) (small : u ≤ 1 // 1000)
+      (A : 𝟘 ≤ a) (a_small : a ≤ nat 5) (B : 𝟘 ≤ b) (b_small : b ≤ nat 5)
+      (P0 : 𝟘 ≤ P) (D0 : 𝟘 ≤ D) (Q0 : 𝟘 ≤ q) (is : q * d ≡ p)
+      (top : Within (p - P) (a * (u * P))) (bottom : Within (d - D) (b * (u * D)))
+      (last : Within (v - q) (1001 // 1000 * u * q)) (room : a + b * (102 // 100) + 103 // 100 ≤ c) where
+  uP : 𝟘 ≤ u * P
+  uP = lin (U ✕ P0) (reify atom) unfold follows in tt
+
+  X0 : 𝟘 ≤ q * D
+  X0 = lin (Q0 ✕ D0) (reify atom) unfold follows in tt
+
+  uX : 𝟘 ≤ u * (q * D)
+  uX = lin (U ✕ X0) (reify atom) unfold follows in tt
+
+  -- q D is p, less what d is off by
+  moved : Within (q * D - p) (b * (u * (q * D)))
+  moved =
+      ( lin (is & bottom.1 ✕ Q0) (reify atom) unfold follows in tt
+      , lin (is & bottom.0 ✕ Q0) (reify atom) unfold follows in tt )
+
+  slight_a : a * (u * P) ≤ 5 // 1000 * P
+  slight_a =
+      lin (a_small ✕ uP & small ✕ P0) (reify atom) unfold follows in tt
+
+  slight_b : b * (u * (q * D)) ≤ 5 // 1000 * (q * D)
+  slight_b =
+      lin (b_small ✕ uX & small ✕ X0) (reify atom) unfold follows in tt
+
+  size : q * D ≤ 102 // 100 * P
+  size = lin (moved.0 & top.0 & slight_a & slight_b & P0 & X0) (reify atom) unfold follows in tt
+
+  size_u : u * (q * D) ≤ 102 // 100 * (u * P)
+  size_u = lin (size ✕ U) (reify atom) unfold follows in tt
+
+  size_b : b * (u * (q * D)) ≤ b * (102 // 100) * (u * P)
+  size_b = lin (size_u ✕ B) (reify atom) unfold follows in tt
+
+  rounded_off : Within (v * D - q * D) (1001 // 1000 * (u * (q * D)))
+  rounded_off =
+      ( lin (last.0 ✕ D0) (reify atom) unfold follows in tt
+      , lin (last.1 ✕ D0) (reify atom) unfold follows in tt )
+
+  pub quotient_near : Within (v * D - P) (c * (u * P))
+  quotient_near =
+      let more = room ✕ uP in
+      ( lin (rounded_off.0 & moved.0 & top.0 & size_b & size_u & more & uP) (reify atom) unfold follows in tt
+      , lin (rounded_off.1 & moved.1 & top.1 & size_b & size_u & more & uP) (reify atom) unfold follows in tt )
+
+-- ---- The same, for floats. The divisor is `sign` times something near D, so it may be negative.
+
+abbrev low : ℚ
+low = 1 // (2 ^ 450)
+
+abbrev high : ℚ
+high = nat (2 ^ 450)
+
+abbrev pub IsMiddling : ℚ → Type 0
+IsMiddling q = (low ≤ q) × (q ≤ high)
+
+low_nonneg : 𝟘 ≤ low
+low_nonneg = unfold computes in tt
+
+low_positive : 𝟘 < 1 // 2 * low
+low_positive = unfold computes in λ never. never
+
+wide : (high * nat 2 ≤ most * (1 // 2 * low)) × (least * (nat 2 * high) ≤ 1 // 2 * low)
+wide = unfold computes in (tt, tt)
+
+most_nonneg : 𝟘 ≤ most
+most_nonneg = unfold computes in tt
+
+least_nonneg : 𝟘 ≤ least
+least_nonneg = unfold computes in tt
+
+-- What is near something middling is at least half of it, and at most twice it.
+halved : (u c a x : ℚ) → 𝟘 ≤ u → u ≤ 1 // 1000 → c ≤ nat 5 → 𝟘 ≤ a → Within (x - a) (c * (u * a))
+    → (1 // 2 * a ≤ x) × (x ≤ nat 2 * a)
+halved u c a x U small few A0 near =
+    let ua : 𝟘 ≤ u * a = lin (U ✕ A0) (reify atom) unfold follows in tt in
+    let slight : c * (u * a) ≤ 5 // 1000 * a =
+        lin (few ✕ ua & small ✕ A0) (reify atom) unfold follows in tt in
+    ( lin (near.1 & slight & A0) (reify atom) unfold follows in tt
+    , lin (near.0 & slight & A0) (reify atom) unfold follows in tt )
+
+-- A sign keeps a bound.
+turned : (s x E : ℚ) → Within s 𝟙 → Within x E → Within (s * x) E
+turned s x E unsigned held =
+    let up : 𝟘 ≤ E + x = lin held.1 (reify atom) unfold follows in tt in
+    let down : 𝟘 ≤ E - x = lin held.0 (reify atom) unfold follows in tt in
+    ( lin (unsigned.0 ✕ down & unsigned.1 ✕ up & unsigned.0 ✕ up & unsigned.1 ✕ down) (reify atom)
+        unfold follows in tt
+    , lin (unsigned.0 ✕ down & unsigned.1 ✕ up & unsigned.0 ✕ up & unsigned.1 ✕ down) (reify atom)
+        unfold follows in tt )
+
+pub divided : (a b c sign P D : ℚ) (p d : Float) → sign * sign ≡ 𝟙 → Within sign 𝟙
+    → 𝟘 ≤ a → a ≤ nat 5 → 𝟘 ≤ b → b ≤ nat 5 → a + b * (102 // 100) + 103 // 100 ≤ c
+    → IsMiddling P → IsMiddling D
+    → IsFinite p → IsFinite d
+    → Near a P (val p) → Near b D (sign * val d)
+    → IsFinite (F.div binary64 p d) × Near c P (sign * val (F.div binary64 p d) * D)
+divided a b c sign P D p d squared unsigned A a_small B b_small room P_mid D_mid p_fin d_fin top bottom =
+    let P0 : 𝟘 ≤ P = lin (P_mid.0 & low_nonneg) (reify atom) unfold follows in tt in
+    let D0 : 𝟘 ≤ D = lin (D_mid.0 & low_nonneg) (reify atom) unfold follows in tt in
+    let p_size = halved unit a P (val p) unit_nonneg unit_small a_small P0 top in
+    let d_size = halved unit b D (sign * val d) unit_nonneg unit_small b_small D0 bottom in
+    let above : 𝟘 < sign * val d =
+        lin (d_size.0 & D_mid.0 & low_positive) (reify atom) unfold follows in tt in
+    let some : ¬ (val d ≡ 𝟘) =
+        λ none. lin (above & multiple sign none) (reify atom) unfold follows in tt in
+    let q = val p / val d in
+    let whole : q * val d ≡ val p =
+        lin (multiple (val p) (mul-inv (val d) some)) (reify atom) unfold follows in tt in
+    let signed : sign * q * (sign * val d) ≡ val p =
+        lin (multiple (val p) squared & multiple (sign * sign) whole) (reify atom) unfold follows in tt in
+    let q_above : 𝟘 ≤ sign * q =
+        mul_cancel ℚ_algebra _ _ _ above
+          (lin (signed & p_size.0 & P0) (reify atom) unfold follows in tt) in
+    let q_least : least ≤ sign * q =
+        mul_cancel ℚ_algebra _ _ _ above
+          (lin (signed & p_size.0 & P_mid.0 & d_size.1 ✕ least_nonneg & D_mid.1 ✕ least_nonneg & wide.1)
+            (reify atom) unfold follows in tt) in
+    let q_most : sign * q ≤ most =
+        mul_cancel ℚ_algebra _ _ _ above
+          (lin (signed & p_size.1 & P_mid.1 & d_size.0 ✕ most_nonneg & D_mid.0 ✕ most_nonneg & wide.0)
+            (reify atom) unfold follows in tt) in
+    let back : sign * (sign * q) ≡ q = lin (multiple q squared) (reify atom) unfold follows in tt in
+    let held : Within q (sign * q) =
+        ( lin (back & unsigned.0 ✕ q_above) (reify atom) unfold follows in tt
+        , lin (back & unsigned.1 ✕ q_above) (reify atom) unfold follows in tt ) in
+    let (finite, value) = div_val binary64 p d p_fin d_fin some
+          (in_range q (fits_in q (sign * q) held q_above q_most)) in
+    let r = rounds q (sign * q) held q_least in
+    let v = fl binary64 q in
+    let E = slip * (sign * q) in
+    let t = turned sign (v - q) E unsigned r in
+    let last : Within (sign * v - sign * q) E =
+        (lin t.0 (reify atom) unfold follows in tt, lin t.1 (reify atom) unfold follows in tt) in
+    ( finite
+    , subst (λ z. Near c P (sign * z * D)) (sym value)
+        (quotient_near unit a b c P D (val p) (sign * val d) (sign * q) (sign * v)
+          unit_nonneg unit_small A a_small B b_small P0 D0 q_above signed top bottom last room) )

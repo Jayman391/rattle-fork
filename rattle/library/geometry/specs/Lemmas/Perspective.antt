@@ -1,0 +1,249 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `perspective` is near to the exact transform.
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ◌^◌
+use Rattle.core.specs.Numbers.Elementary as Elementary
+from Rattle.core.specs.Numbers.Elementary use Near64
+from Rattle.core.specs.Numbers.Elementary.Angles use tan
+from Rattle.geometry.specs use IsPerspective, frustum, half, number, one
+from Rattle.geometry.specs.Errors use unit
+from Rattle.geometry.specs.Lemmas.Depths use scale_entry, shift_entry
+from Rattle.geometry.specs.Lemmas.Quotients use IsMiddling, Near, divided, least
+from Rattle.geometry.specs.Lemmas.Slopes use half_is, narrow, tangent_near, tangent_size
+from Rattle.geometry.specs.Lemmas.Sums use unit_small
+from Rattle.geometry.specs.Lemmas.Trig use emb, real_unit_nonneg, real_unit_small
+from Rattle.geometry.specs.Perspective use IsNearPerspective, IsSensible, IsUsual, slope
+from Rattle.geometry.types use mat4-Mat4 as Mat4
+from RattleFloats.Ieee use fin, inf, nan
+from RattleFloats.Proofs.ErrorFree use canonicalize_finite
+from RattleFloats.Proofs.Real use abs_le, rat-add, rat-mul, rat_mono, rat_reflects, ℝ_algebra
+from RattleFloats.Rounds use real
+use RattleFloats.Solve.Rat as Rational
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌, ◌✕◌
+from RattleFloats.Value use IsFinite, val
+use RattleIeee.Arithmetic as F
+from RattleIeee.Float use Float, binary64
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+from reals.Field.CompleteField use abs, neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+use reals.Rational.RatLaws as QL
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as Ord
+from reals.Solver.Order use neg-≤-abs, ≤-abs
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The angle, whose name for NaN does not matter
+
+from_number : (x y : Float) → number x ≡ y → IsFinite y → x ≡ y
+from_number (fin s m e) y is _ = is
+from_number (nan s q p) y is finite = absurd (subst IsFinite (sym is) finite)
+from_number (inf s) y is _ = is
+
+-- ---- A bound in ℚ, among the reals
+
+abbrev pub Around : (k : ℚ) (r x : ℝ) → Type 0
+Around k r x = (x ≤ r + emb k * (emb unit * r)) × (r ≤ x + emb k * (emb unit * r))
+
+transfer : (p q r k : ℚ) → Near k r (Q.◌*◌ (Q.◌*◌ Q.𝟙 p) q) → Around k (emb r) (emb p * emb q)
+transfer p q r k (over, under) =
+    let e = Q.◌*◌ k (Q.◌*◌ unit r) in
+    let part : emb e ≡ emb k * (emb unit * emb r) =
+        rat-mul _ _ ∙ ap (λ z. emb k * z) (rat-mul _ _) in
+    let above : emb (Q.◌+◌ r e) ≡ emb r + emb k * (emb unit * emb r) =
+        rat-add _ _ ∙ ap (λ z. emb r + z) part in
+    let below : emb (Q.◌+◌ (Q.◌*◌ p q) e) ≡ emb p * emb q + emb k * (emb unit * emb r) =
+        rat-add _ _ ∙ ap (λ z. z + emb e) (rat-mul _ _) ∙ ap (λ z. emb p * emb q + z) part in
+    ( subst (λ z. z ≤ emb r + emb k * (emb unit * emb r)) (rat-mul p q)
+        (subst (λ z. emb (Q.◌*◌ p q) ≤ z) above
+          (rat_mono _ _ (Rational.lin over (reify Rational.atom) unfold Rational.follows in tt)))
+    , subst (λ z. emb r ≤ z) below
+        (rat_mono _ _ (Rational.lin under (reify Rational.atom) unfold Rational.follows in tt)) )
+
+-- ---- The arithmetic: t is near T, g is near 1 / t, and x is near g / a
+
+mod _ (u g t T : ℝ) (U : 𝟘 ≤ u) (small : u ≤ emb (1 // 1000)) (G : 𝟘 ≤ g) (T0 : 𝟘 ≤ T)
+      (first : (g * t ≤ 𝟙 + emb (103 // 100) * (u * 𝟙)) × (𝟙 ≤ g * t + emb (103 // 100) * (u * 𝟙)))
+      (close : (t - T ≤ emb (201 // 100) * (u * T)) × (neg (t - T) ≤ emb (201 // 100) * (u * T))) where
+  X0 : 𝟘 ≤ g * T
+  X0 = lin (G ✕ T0) (reify atom) unfold follows in tt
+
+  moved : (g * T ≤ g * t + emb (201 // 100) * (u * (g * T))) × (g * t ≤ g * T + emb (201 // 100) * (u * (g * T)))
+  moved =
+      ( lin (close.1 ✕ G) (reify atom) unfold follows in tt
+      , lin (close.0 ✕ G) (reify atom) unfold follows in tt )
+
+  size : g * T ≤ emb (101 // 100)
+  size = lin (moved.0 & first.0 & small ✕ X0 & small & X0) (reify atom) unfold follows in tt
+
+  size_u : u * (g * T) ≤ emb (101 // 100) * u
+  size_u = lin (size ✕ U) (reify atom) unfold follows in tt
+
+  focal_near : (neg (emb (nat 5) * u) ≤ g * T - 𝟙) × (g * T - 𝟙 ≤ emb (nat 5) * u)
+  focal_near =
+      ( lin (moved.1 & first.1 & size_u & U) (reify atom) unfold follows in tt
+      , lin (moved.0 & first.0 & size_u & U) (reify atom) unfold follows in tt )
+
+  across_near : (x a : ℝ)
+      → (x * a ≤ g + emb (103 // 100) * (u * g)) × (g ≤ x * a + emb (103 // 100) * (u * g))
+      → (neg (emb (nat 5) * u) ≤ x * (a * T) - 𝟙) × (x * (a * T) - 𝟙 ≤ emb (nat 5) * u)
+  across_near x a last =
+      ( lin (last.1 ✕ T0 & moved.1 & first.1 & size_u & U) (reify atom) unfold follows in tt
+      , lin (last.0 ✕ T0 & moved.0 & first.0 & size_u & U) (reify atom) unfold follows in tt )
+
+-- ---- The two entries
+
+abbrev bottom : ℚ
+bottom = 1 // (2 ^ 194)
+
+plain : (Q.◌*◌ Q.𝟙 Q.𝟙 ≡ Q.𝟙) × (Q.◌≤◌ (Q.◌-◌ Q.𝟙 Q.𝟘) Q.𝟙) × (Q.◌≤◌ (Q.neg Q.𝟙) Q.𝟙)
+plain =
+    ( Rational.ring (reify Rational.atom) unfold Rational.alike in tt
+    , unfold computes in tt, unfold computes in tt )
+
+same_near : (q : ℚ) → Near Q.𝟘 q (Q.◌*◌ Q.𝟙 q)
+same_near q =
+    let r = Ord.≤_refl ℚ_algebra q in
+    ( Rational.lin r (reify Rational.atom) unfold Rational.follows in tt
+    , Rational.lin r (reify Rational.atom) unfold Rational.follows in tt )
+
+itself_near : (q : ℚ) → Near Q.𝟘 q q
+itself_near q =
+    let r = Ord.≤_refl ℚ_algebra q in
+    ( Rational.lin r (reify Rational.atom) unfold Rational.follows in tt
+    , Rational.lin r (reify Rational.atom) unfold Rational.follows in tt )
+
+val-one : val one ≡ Q.𝟙
+val-one = QL.≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
+
+-- p / d, rounded once
+simple : (p d : Float) → IsFinite p → IsFinite d → IsMiddling (val p) → IsMiddling (val d)
+    → IsFinite (F.div binary64 p d)
+      × Near (103 // 100) (val p) (Q.◌*◌ (Q.◌*◌ Q.𝟙 (val (F.div binary64 p d))) (val d))
+simple p d p_fin d_fin P D =
+    divided Q.𝟘 Q.𝟘 (103 // 100) Q.𝟙 (val p) (val d) p d plain.0
+      ( Ord.≤_refl ℚ_algebra Q.𝟙, plain.2 )
+      (unfold computes in tt) (unfold computes in tt) (unfold computes in tt) (unfold computes in tt)
+      (unfold computes in tt) P D p_fin d_fin (itself_near _) (same_near _)
+
+inverse_size : (g t : ℚ) → Q.◌≤◌ bottom t → Q.◌≤◌ t (nat 64)
+    → Near (103 // 100) Q.𝟙 (Q.◌*◌ (Q.◌*◌ Q.𝟙 g) t) → IsMiddling g × (Q.◌≤◌ Q.𝟘 g)
+inverse_size g t low high near =
+    let edges : (Q.◌≤◌ (nat 2) (Q.◌*◌ (nat (2 ^ 450)) bottom))
+            × (Q.◌≤◌ (Q.◌*◌ (1 // (2 ^ 450)) (nat 64)) (1 // 2))
+            × (Q.◌≤◌ Q.𝟘 (nat (2 ^ 450))) × (Q.◌≤◌ Q.𝟘 (1 // (2 ^ 450))) =
+        unfold computes in (tt, tt, tt, tt) in
+    let positive : Q.◌<◌ Q.𝟘 bottom = unfold computes in λ never. never in
+    let above : Q.◌<◌ Q.𝟘 t =
+        Rational.lin (Rational.◌&◌ positive low) (reify Rational.atom) unfold Rational.follows in tt in
+    let least_g : Q.◌≤◌ (1 // (2 ^ 450)) g =
+        Ord.mul_cancel ℚ_algebra _ _ _ above
+          (Rational.lin (Rational.◌&◌ (Rational.◌&◌ (Rational.◌&◌ near.1 (Rational.◌✕◌ high edges.3)) edges.1) unit_low)
+            (reify Rational.atom) unfold Rational.follows in tt) in
+    let most_g : Q.◌≤◌ g (nat (2 ^ 450)) =
+        Ord.mul_cancel ℚ_algebra _ _ _ above
+          (Rational.lin (Rational.◌&◌ (Rational.◌&◌ (Rational.◌&◌ near.0 (Rational.◌✕◌ low edges.2)) edges.0) unit_low)
+            (reify Rational.atom) unfold Rational.follows in tt) in
+    ((least_g, most_g), Rational.lin (Rational.◌&◌ least_g edges.3) (reify Rational.atom) unfold Rational.follows in tt)
+  where
+    unit_low : Q.◌≤◌ unit (1 // 1000)
+    unit_low = unit_small
+
+unpack : (x e : ℝ) → abs x ≤ e → (x ≤ e) × (neg x ≤ e)
+unpack x e h =
+    let over = ≤-abs ℝ_algebra x in
+    let under = neg-≤-abs ℝ_algebra x in
+    (lin (over & h) (reify atom) unfold follows in tt, lin (under & h) (reify atom) unfold follows in tt)
+
+in_reach : (T t u b : ℝ) → 𝟘 ≤ T → u ≤ emb (1 // 1000) → emb (nat 2) * b ≤ T → T ≤ emb (nat 32)
+    → (t - T ≤ emb (201 // 100) * (u * T)) × (neg (t - T) ≤ emb (201 // 100) * (u * T))
+    → (b ≤ t) × (t ≤ emb (nat 64))
+in_reach T t u b T0 small low high close =
+    ( lin (close.1 & small ✕ T0 & low & T0) (reify atom) unfold follows in tt
+    , lin (close.0 & small ✕ T0 & high & T0) (reify atom) unfold follows in tt )
+
+usual_middling : (q : ℚ) → IsUsual q → IsMiddling q
+usual_middling q (low, high) =
+    ( QL.≤_trans _ _ _ (unfold computes in tt) low, QL.≤_trans _ _ _ high (unfold computes in tt) )
+
+entries : (T : ℝ) (t a : Float) → 𝟘 ≤ T → emb (nat 2) * emb bottom ≤ T → T ≤ emb (nat 32)
+    → IsFinite t → abs (real t - T) ≤ emb (201 // 100) * (emb unit * T)
+    → IsFinite a → IsUsual (val a)
+    → let g = F.div binary64 one t in
+      let x = F.div binary64 g a in
+      (IsFinite x × (abs (real x * (real a * T) - 𝟙) ≤ emb (nat 5) * emb unit))
+      × (IsFinite g × (abs (real g * T - 𝟙) ≤ emb (nat 5) * emb unit))
+entries T t a T0 low high t_fin t_near a_fin A =
+    let close = unpack _ _ t_near in
+    let reach = in_reach T (real t) (emb unit) (emb bottom) T0 real_unit_small low high close in
+    let t_low = rat_reflects _ _ reach.0 in
+    let t_high = rat_reflects _ _ reach.1 in
+    let g = F.div binary64 one t in
+    let one_mid : IsMiddling (val one) = subst IsMiddling (sym val-one) (unfold computes in (tt, tt)) in
+    let (g_fin, g_first) = simple one t (unfold computes in tt) t_fin one_mid
+          ( QL.≤_trans _ _ _ (unfold computes in tt) t_low, QL.≤_trans _ _ _ t_high (unfold computes in tt) ) in
+    let g_near = subst (λ z. Near (103 // 100) z (Q.◌*◌ (Q.◌*◌ Q.𝟙 (val g)) (val t))) val-one g_first in
+    let (g_mid, g_nonneg) = inverse_size (val g) (val t) t_low t_high g_near in
+    let (x_fin, x_near) = simple g a g_fin a_fin g_mid (usual_middling _ A) in
+    let first = transfer _ _ _ _ g_near in
+    let last = transfer _ _ _ _ x_near in
+    let G = rat_mono Q.𝟘 (val g) g_nonneg in
+    let f = focal_near (emb unit) (real g) (real t) T real_unit_nonneg real_unit_small G T0 first close in
+    let s = across_near (emb unit) (real g) (real t) T real_unit_nonneg real_unit_small G T0 first close
+          (real (F.div binary64 g a)) (real a) last in
+    ((x_fin, abs_le _ _ s.0 s.1), (g_fin, abs_le _ _ f.0 f.1))
+
+-- ---- The theorem, on what `perspective` ensures
+
+narrow_positive : ¬ (Q.◌≤◌ narrow Q.𝟘)
+narrow_positive = unfold computes in λ never. never
+
+abbrev TangentFacts : ℝ → Type 0
+TangentFacts T = (𝟘 ≤ T) × (emb (nat 2) * emb bottom ≤ T) × (emb least ≤ T) × (T ≤ emb (nat 32))
+
+tangent_facts : (h : ℚ) → Q.◌≤◌ narrow h → Q.◌≤◌ h (3 // 2) → TangentFacts (tan h)
+tangent_facts h low high =
+    let third : Q.◌≤◌ (Q.◌*◌ (1 // 3) narrow) (Q.◌*◌ (1 // 3) h) =
+        Rational.lin low (reify Rational.atom) unfold Rational.follows in tt in
+    let h0 : Q.◌≤◌ Q.𝟘 h = QL.≤_trans _ narrow _ (unfold computes in tt) low in
+    let (a, b) = tangent_size h (rat_mono _ _ h0) (rat_mono _ _ high) in
+    let from : (q : ℚ) → Q.◌≤◌ q (Q.◌*◌ (1 // 3) narrow) → emb q ≤ tan h =
+        λ q less. joined _ _ _ (subst (λ z. emb q ≤ z) (rat-mul _ _) (rat_mono _ _ (QL.≤_trans _ _ _ less third))) a in
+    ( from Q.𝟘 (unfold computes in tt)
+    , subst (λ z. z ≤ tan h) (rat-mul (nat 2) bottom) (from (Q.◌*◌ (nat 2) bottom) (unfold computes in tt))
+    , from least (unfold computes in tt), b )
+  where
+    joined : (x y z : ℝ) → x ≤ y → y ≤ z → x ≤ z
+    joined x y z h k = lin (h & k) (reify atom) unfold follows in tt
+
+pub perspective_is_near : (field_of_view aspect near far : Float) (m : Mat4)
+    → IsSensible field_of_view aspect near far
+    → IsPerspective field_of_view aspect near far m
+    → IsNearPerspective field_of_view aspect near far m
+perspective_is_near v a n f m (v_fin, v_fits, a_fin, n_fin, f_fin, v_low, v_high, A, N, E, G)
+    (angle, t, angle_is, t_given, is) =
+    let h = Q.◌*◌ (1 // 2) (val v) in
+    let (half_fin, half_val) = half_is v v_fin v_fits v_low v_high in
+    let angle_half = from_number angle (half v) angle_is half_fin in
+    let angle_val : val angle ≡ h = ap val angle_half ∙ half_val in
+    let h_low : Q.◌≤◌ narrow h =
+        QL.≤_trans _ (Q.◌*◌ (1 // 2) (1 // (2 ^ 190))) _ (unfold computes in tt)
+          (Rational.lin v_low (reify Rational.atom) unfold Rational.follows in tt) in
+    let h_high : Q.◌≤◌ h (3 // 2) = Rational.lin v_high (reify Rational.atom) unfold Rational.follows in tt in
+    let facts = tangent_facts h h_low h_high in
+    let some : ¬ (val angle ≡ Q.𝟘) =
+        λ none. narrow_positive (subst (λ z. Q.◌≤◌ narrow z) (sym angle_val ∙ none) h_low) in
+    let back = subst TangentFacts (ap tan (sym angle_val)) facts in
+    let (t_fin, t_near) = tangent_near angle t (subst IsFinite (sym angle_half) half_fin) some
+          back.0 back.2 back.3 t_given in
+    let near_h : abs (real t - tan h) ≤ emb (201 // 100) * (emb unit * tan h) =
+        subst (λ q. abs (real t - tan q) ≤ emb (201 // 100) * (emb unit * tan q)) angle_val t_near in
+    let (across, focal) = entries (tan h) t a facts.0 facts.1 facts.3 t_fin near_h a_fin A in
+    let plain : m ≡ frustum t a n f =
+        is ∙ (λ i. frustum (canonicalize_finite t t_fin i) (canonicalize_finite a a_fin i)
+                    (canonicalize_finite n n_fin i) (canonicalize_finite f f_fin i)) in
+    subst (IsNearPerspective v a n f) (sym plain)
+      ( across, focal, scale_entry n f n_fin f_fin N E G, shift_entry n f n_fin f_fin N E G )

@@ -4,6 +4,7 @@
 -- What each function computes, one rounding at a time. `Errors` says how near that is to the exact transform.
 pub mod Errors
 pub mod Lemmas
+pub mod Perspective
 pub mod Rotations
 from Rattle.core.specs.Numbers.Elementary use Near64
 use Rattle.core.specs.Numbers.Elementary as Elementary

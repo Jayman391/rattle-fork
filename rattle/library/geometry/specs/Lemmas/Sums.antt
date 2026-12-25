@@ -61,7 +61,7 @@ one_more u t T P e c d U small H T0 P0 e0 C E room =
     let X : 𝟘 ≤ u * (T + P) + t = lin (U ✕ T0 & uP & H) (reify atom) unfold follows in tt in
     lin (E & small ✕ e0 & e0 & C ✕ uP & room ✕ X) (reify atom) unfold follows in tt
 
-rounded : (x bound : ℚ) → Within x bound → Within (fl binary64 x - x) (unit * bound + tiny)
+pub rounded : (x bound : ℚ) → Within x bound → Within (fl binary64 x - x) (unit * bound + tiny)
 rounded x bound (over, under) =
     let (above, below) = fl_error binary64 x in
     let size = abs-≤ ℚ_algebra x bound over under in
@@ -75,7 +75,7 @@ larger = unfold computes in tt
 least_largest : 𝟙 ≤ largest
 least_largest = unfold computes in tt
 
-reaches : (x size : ℚ) → size ≤ largest → Within x (size + size + 𝟙) → abs x ≤ nat (2 ^ 1020)
+pub reaches : (x size : ℚ) → size ≤ largest → Within x (size + size + 𝟙) → abs x ≤ nat (2 ^ 1020)
 reaches x size small (over, under) =
     near x (nat (2 ^ 1020))
       ( lin (over & small & larger & least_largest) (reify atom) unfold follows in tt

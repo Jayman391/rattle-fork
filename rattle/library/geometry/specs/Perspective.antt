@@ -1,0 +1,51 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How near `perspective` is to the exact transform. Each bound is multiplied out, so nothing here divides: an entry
+-- that should be p / d is near when it times d is near to p.
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ◌^◌
+from Rattle.core.specs.Numbers.Elementary.Angles use tan
+from Rattle.geometry.specs.Errors use unit
+from Rattle.geometry.types use mat4-Mat4 as Mat4
+from RattleFloats.Ieee use fits
+from RattleFloats.Rounds use real
+from RattleFloats.Support.Numbers use T
+from RattleFloats.Value use IsFinite, val
+from RattleIeee.Float use Float, binary64
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_field
+use reals.Field.CompleteField as Real
+from reals.Rational.Rat use abs, nat, ℚ, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+
+-- From 2⁻²⁰⁰ to 2²⁰⁰, so that nothing overflows or comes near to 0.
+abbrev pub IsUsual : ℚ → Type 0
+IsUsual q = (1 // (2 ^ 200) ≤ q) × (q ≤ nat (2 ^ 200))
+
+-- A field of view up to 3 radians, about 171 degrees, and a far plane beyond the near one. Every `f64` fits.
+abbrev pub IsSensible : (field_of_view aspect near far : Float) → Type 0
+IsSensible field_of_view aspect near far =
+    IsFinite field_of_view × T (fits binary64 field_of_view) × IsFinite aspect × IsFinite near × IsFinite far
+    × (1 // (2 ^ 190) ≤ val field_of_view) × (val field_of_view ≤ nat 3)
+    × IsUsual (val aspect) × IsUsual (val near) × IsUsual (val far) × IsUsual (val far - val near)
+
+-- The exact tangent of half the field of view
+abbrev pub slope : Float → ℝ
+slope field_of_view = tan (1 // 2 * val field_of_view)
+
+abbrev IsNearOne : ℝ → Type 0
+IsNearOne x = Real.◌≤◌ (Real.abs (Real.◌-◌ x Real.𝟙)) (Real.◌*◌ (Real.rat (nat 5)) (Real.rat unit))
+
+abbrev IsWithin5 : (exact found : ℚ) → Type 0
+IsWithin5 exact found = abs (found - exact) ≤ nat 5 * (unit * exact)
+
+-- The four entries that are computed are each within five roundings of
+--   1 / (aspect tan(fov / 2)), 1 / tan(fov / 2), (far + near) / (near - far) and 2 far near / (near - far).
+abbrev pub IsNearPerspective : (field_of_view aspect near far : Float) → Mat4 → Type 0
+IsNearPerspective field_of_view aspect near far m =
+    let n = val near in
+    let f = val far in
+    (IsFinite m.row0.x × IsNearOne (Real.◌*◌ (real m.row0.x) (Real.◌*◌ (real aspect) (slope field_of_view))))
+    × (IsFinite m.row1.y × IsNearOne (Real.◌*◌ (real m.row1.y) (slope field_of_view)))
+    × (IsFinite m.row2.z × IsWithin5 (f + n) (val m.row2.z * (n - f)))
+    × (IsFinite m.row2.w × IsWithin5 (nat 2 * f * n) (val m.row2.w * (n - f)))

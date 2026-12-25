@@ -1,0 +1,189 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The two entries of `perspective` that set the depth. They are rational.
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use ◌^◌
+from Rattle.geometry.specs.Errors use unit
+from Rattle.geometry.specs.Lemmas.Quotients use
+    IsMiddling, Near, divided, fits_in, least, most, rounds
+from Rattle.geometry.specs.Lemmas.Sums use Within, near, unit_nonneg, unit_small
+from Rattle.geometry.specs.Perspective use IsUsual
+from RattleFloats.Proofs.ErrorFree use in_range
+from RattleFloats.Proofs.FloatOps use add_val, mul_val, sub_val
+from RattleFloats.Solve.Rat use alike, atom, follows, lin, ring, ◌&◌, ◌✕◌
+from RattleFloats.Value use HasVal, IsFinite, fl, val
+use RattleIeee.Arithmetic as F
+from RattleIeee.Float use Float, binary64
+from reals.Rational.Rat use abs, computes, nat, neg, ℚ, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌//◌, ◌≤◌
+from reals.Rational.RatLaws use ℚ_algebra
+from reals.Solver.Order use ≤_refl
+from std.Path use refl, ◌≡◌
+
+abbrev pub step : ℚ
+step = 1001 // 1000
+
+pub settled : (x : Float) (q size : ℚ) → HasVal x (fl binary64 q) → Within q size → least ≤ size
+    → IsFinite x × Within (val x - q) (step * (unit * size))
+settled x q size (finite, value) held far =
+    let r = rounds q size held far in
+    ( finite
+    , ( lin (r.0 & value) (reify atom) unfold follows in tt
+      , lin (r.1 & value) (reify atom) unfold follows in tt ) )
+
+-- The ends of the usual range, and how they sit in the wider ones
+abbrev pub small : ℚ
+small = 1 // (2 ^ 200)
+
+abbrev pub great : ℚ
+great = nat (2 ^ 200)
+
+edges : (𝟘 ≤ small) × (𝟘 ≤ great) × (least ≤ small) × (nat 2 * great ≤ most)
+    × (1 // (2 ^ 450) ≤ small) × (nat 2 * great ≤ nat (2 ^ 450))
+edges = unfold computes in (tt, tt, tt, tt, tt, tt)
+
+products : (least ≤ small * small) × (nat 3 * (great * great) ≤ most)
+    × (1 // (2 ^ 450) ≤ small * small) × (nat 2 * (great * great) ≤ nat (2 ^ 450))
+products = unfold computes in (tt, tt, tt, tt)
+
+product_size : (f n : ℚ) → IsUsual f → IsUsual n
+    → (small * small ≤ f * n) × (f * n ≤ great * great)
+product_size f n F N =
+    let f0 : 𝟘 ≤ f = lin (F.0 & edges.0) (reify atom) unfold follows in tt in
+    ( lin (N.0 ✕ f0 & F.0 ✕ edges.0) (reify atom) unfold follows in tt
+    , lin (N.1 ✕ f0 & F.1 ✕ edges.1) (reify atom) unfold follows in tt )
+
+-- f' is 2 f rounded, q is f' n and g is q rounded.
+scaled : (u f n f' q g : ℚ) → 𝟘 ≤ u → u ≤ 1 // 1000 → 𝟘 ≤ f → 𝟘 ≤ n → q ≡ f' * n
+    → Within (f' - (f + f)) (step * (u * (f + f)))
+    → Within (g - q) (step * (u * q))
+    → Within (g - nat 2 * f * n) (201 // 100 * (u * (nat 2 * f * n)))
+scaled u f n f' q g U small f0 n0 is first second =
+    let P0 : 𝟘 ≤ f * n = lin (f0 ✕ n0) (reify atom) unfold follows in tt in
+    let uP : 𝟘 ≤ u * (f * n) = lin (U ✕ P0) (reify atom) unfold follows in tt in
+    let over : q - nat 2 * f * n ≤ step * (u * (nat 2 * f * n)) =
+        lin (is & first.0 ✕ n0) (reify atom) unfold follows in tt in
+    let under : nat 2 * f * n - q ≤ step * (u * (nat 2 * f * n)) =
+        lin (is & first.1 ✕ n0) (reify atom) unfold follows in tt in
+    let size : q ≤ 1002 // 1000 * (nat 2 * f * n) =
+        lin (over & small ✕ P0 & P0) (reify atom) unfold follows in tt in
+    let size_u : u * q ≤ 1002 // 1000 * (u * (nat 2 * f * n)) =
+        lin (size ✕ U) (reify atom) unfold follows in tt in
+    ( lin (over & second.0 & size_u & uP) (reify atom) unfold follows in tt
+    , lin (under & second.1 & size_u & uP) (reify atom) unfold follows in tt )
+
+doubled_size : (u f f' : ℚ) → u ≤ 1 // 1000 → 𝟘 ≤ f
+    → Within (f' - (f + f)) (step * (u * (f + f)))
+    → (f ≤ f') × (f' ≤ nat 3 * f)
+doubled_size u f f' small f0 close =
+    ( lin (close.1 & small ✕ f0 & f0) (reify atom) unfold follows in tt
+    , lin (close.0 & small ✕ f0 & f0) (reify atom) unfold follows in tt )
+
+finish : (c P x n f : ℚ) → c ≤ nat 5 → 𝟘 ≤ P → Near c P (neg 𝟙 * x * (f - n))
+    → abs (x * (n - f) - P) ≤ nat 5 * (unit * P)
+finish c P x n f few P0 bound =
+    let share : 𝟘 ≤ unit * P = lin (unit_nonneg ✕ P0) (reify atom) unfold follows in tt in
+    near _ _
+      ( lin (bound.0 & few ✕ share) (reify atom) unfold follows in tt
+      , lin (bound.1 & few ✕ share) (reify atom) unfold follows in tt )
+
+mod _ (n f : Float) (n_fin : IsFinite n) (f_fin : IsFinite f)
+      (N : IsUsual (val n)) (E : IsUsual (val f)) (G : IsUsual (val f - val n)) where
+  n0 : 𝟘 ≤ val n
+  n0 = lin (N.0 & edges.0) (reify atom) unfold follows in tt
+
+  f0 : 𝟘 ≤ val f
+  f0 = lin (E.0 & edges.0) (reify atom) unfold follows in tt
+
+  between : IsFinite (F.sub binary64 n f)
+      × Near step (val f - val n) (neg 𝟙 * val (F.sub binary64 n f))
+  between =
+      let D = val f - val n in
+      let D0 : 𝟘 ≤ D = lin (G.0 & edges.0) (reify atom) unfold follows in tt in
+      let held : Within (val n - val f) D =
+          ( lin D0 (reify atom) unfold follows in tt
+          , lin D0 (reify atom) unfold follows in tt ) in
+      let (finite, r) = settled _ _ D
+            (sub_val binary64 n f n_fin f_fin
+              (in_range _ (fits_in _ D held D0
+                (lin (G.1 & edges.1 & edges.3) (reify atom) unfold follows in tt)))) held
+            (lin (G.0 & edges.2) (reify atom) unfold follows in tt) in
+      ( finite
+      , ( lin r.1 (reify atom) unfold follows in tt
+        , lin r.0 (reify atom) unfold follows in tt ) )
+
+  apart : IsMiddling (val f - val n)
+  apart =
+      ( lin (G.0 & edges.4) (reify atom) unfold follows in tt
+      , lin (G.1 & edges.1 & edges.5) (reify atom) unfold follows in tt )
+
+  -- a + b, for two numbers that are not negative
+  total : (a b : Float) → IsFinite a → IsFinite b → IsUsual (val a) → IsUsual (val b)
+      → IsFinite (F.add binary64 a b)
+        × Within (val (F.add binary64 a b) - (val a + val b)) (step * (unit * (val a + val b)))
+  total a b a_fin b_fin A B =
+      let S0 : 𝟘 ≤ val a + val b =
+          lin (A.0 & B.0 & edges.0) (reify atom) unfold follows in tt in
+      let held : Within (val a + val b) (val a + val b) =
+          ( lin S0 (reify atom) unfold follows in tt
+          , lin S0 (reify atom) unfold follows in tt ) in
+      settled _ _ (val a + val b)
+        (add_val binary64 a b a_fin b_fin
+          (in_range _ (fits_in _ _ held S0
+            (lin (A.1 & B.1 & edges.3) (reify atom) unfold follows in tt)))) held
+        (lin (A.0 & B.0 & edges.0 & edges.2) (reify atom) unfold follows in tt)
+
+  minus_one : (neg 𝟙 * neg 𝟙 ≡ 𝟙) × Within (neg 𝟙) 𝟙
+  minus_one =
+      ( ring (reify atom) unfold alike in tt
+      , ( lin (≤_refl ℚ_algebra (nat 1)) (reify atom) unfold follows in tt
+        , lin (≤_refl ℚ_algebra (nat 1)) (reify atom) unfold follows in tt ) )
+
+  pub scale_entry : let r = F.div binary64 (F.add binary64 f n) (F.sub binary64 n f) in
+      IsFinite r × (abs (val r * (val n - val f) - (val f + val n)) ≤ nat 5 * (unit * (val f + val n)))
+  scale_entry =
+      let (p_fin, p_near) = total f n f_fin n_fin E N in
+      let (d_fin, d_near) = between in
+      let P0 : 𝟘 ≤ val f + val n = lin (f0 & n0) (reify atom) unfold follows in tt in
+      let (finite, bound) =
+          divided step step (nat 4) (neg 𝟙) (val f + val n) (val f - val n) _ _
+            minus_one.0 minus_one.1 (unfold computes in tt) (unfold computes in tt)
+            (unfold computes in tt) (unfold computes in tt) (unfold computes in tt)
+            ( lin (E.0 & n0 & edges.4) (reify atom) unfold follows in tt
+            , lin (E.1 & N.1 & edges.5) (reify atom) unfold follows in tt )
+            apart p_fin d_fin p_near d_near in
+      (finite, finish (nat 4) _ _ _ _ (unfold computes in tt) P0 bound)
+
+  pub shift_entry :
+      let r = F.div binary64 (F.mul binary64 (F.add binary64 f f) n) (F.sub binary64 n f) in
+      IsFinite r
+      × (abs (val r * (val n - val f) - nat 2 * val f * val n) ≤ nat 5 * (unit * (nat 2 * val f * val n)))
+  shift_entry =
+      let (t_fin, t_near) = total f f f_fin f_fin E E in
+      let (d_fin, d_near) = between in
+      let f' = val (F.add binary64 f f) in
+      let q = f' * val n in
+      let s = doubled_size unit (val f) f' unit_small f0 t_near in
+      let P = product_size (val f) (val n) E N in
+      let P0 : 𝟘 ≤ val f * val n = lin (f0 ✕ n0) (reify atom) unfold follows in tt in
+      let q_low : val f * val n ≤ q = lin (s.0 ✕ n0) (reify atom) unfold follows in tt in
+      let q_high : q ≤ nat 3 * (val f * val n) = lin (s.1 ✕ n0) (reify atom) unfold follows in tt in
+      let q0 : 𝟘 ≤ q = lin (q_low & P0) (reify atom) unfold follows in tt in
+      let held : Within q q =
+          ( lin q0 (reify atom) unfold follows in tt
+          , lin q0 (reify atom) unfold follows in tt ) in
+      let (g_fin, g_near) = settled _ q q
+            (mul_val binary64 _ n t_fin n_fin
+              (in_range _ (fits_in _ _ held q0
+                (lin (q_high & P.1 & products.1) (reify atom) unfold follows in tt)))) held
+            (lin (q_low & P.0 & products.0) (reify atom) unfold follows in tt) in
+      let g_all = scaled unit (val f) (val n) f' q _ unit_nonneg unit_small f0 n0 refl t_near g_near in
+      let (finite, bound) =
+          divided (201 // 100) step (nat 5) (neg 𝟙) (nat 2 * val f * val n) (val f - val n) _ _
+            minus_one.0 minus_one.1 (unfold computes in tt) (unfold computes in tt)
+            (unfold computes in tt) (unfold computes in tt) (unfold computes in tt)
+            ( lin (P.0 & P0 & products.2) (reify atom) unfold follows in tt
+            , lin (P.1 & products.3) (reify atom) unfold follows in tt )
+            apart g_fin d_fin g_all d_near in
+      (finite, finish (nat 5) _ _ _ _ (unfold computes in tt)
+        (lin P0 (reify atom) unfold follows in tt) bound)

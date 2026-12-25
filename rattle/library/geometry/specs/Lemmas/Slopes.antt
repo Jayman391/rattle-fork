@@ -1,0 +1,190 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The tangent of half the field of view: how large it is, and how near the library's tangent is to it.
+use Prim.Native.Nat as Nat
+from Prim.Native.Nat use suc, zero, ◌^◌
+from Rattle.core.specs.Lemmas.Numbers.Elementary.ArcLaws use tan-mul-cos_rat
+from Rattle.core.specs.Lemmas.Numbers.Elementary.OfResults use of64
+use Rattle.core.specs.Numbers.Elementary as Elementary
+from Rattle.core.specs.Numbers.Elementary use Near64, near
+from Rattle.core.specs.Numbers.Elementary.Angles use tan
+from Rattle.geometry.specs use half, nothing
+from Rattle.geometry.specs.Errors use tiny, unit
+from Rattle.geometry.specs.Lemmas.Quotients use fits_in, least, most
+from Rattle.geometry.specs.Lemmas.Trig use
+    close_of_near, emb, real_tiny_nonneg, real_unit_nonneg, real_unit_small
+from RattleFloats.Ieee use fin, fits, inf, nan
+from RattleFloats.Proofs.Bounds use Loosely
+from RattleFloats.Proofs.ErrorFree use in_range
+from RattleFloats.Proofs.Exact use fl-val
+from RattleFloats.Proofs.FloatOps use mul_add_val, val-zero
+from RattleFloats.Proofs.Real use
+    abs_le, obtain, rat-add, rat-mul, rat_mono, rat_reflects, stable
+from RattleFloats.Proofs.Results use fl_doubled
+from RattleFloats.Proofs.RoundRat use HasVal-round_rat
+from RattleFloats.Rounds use bit, real
+use RattleFloats.Solve.Rat as Rational
+from RattleFloats.Solve.Real use atom, follows, lin, of_≡, ◌&◌, ◌✕◌
+from RattleFloats.Support.Numbers use T
+from RattleFloats.Value use HasVal, IsFinite, fl, largest, least_normal, val
+from RattleIeee.Bits use of_bits
+from RattleIeee.Float use Float, binary64
+from reals.Analysis.Trig use cos, cos-add, cos_lower, cos_size, pythagoras, sin, sin_size, third-≤-sin
+from reals.Dedekind use ℝ
+from reals.Dedekind.Real use ℝ_archimedean, ℝ_complete, ℝ_field
+from reals.Field.CompleteField use abs, neg, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ½
+from reals.Field.Size use mul_cancel
+use reals.Rational.Rat as Q
+from reals.Rational.Rat use computes, nat, ℚ, ◌//◌
+use reals.Rational.RatLaws as QL
+from reals.Rational.RatLaws use ℚ_algebra
+use reals.Solver.Order as Ord
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Half the field of view is exact
+
+val-half : val (of_bits binary64 0x3fe0000000000000) ≡ 1 // 2
+val-half = QL.≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
+
+val-nothing : val nothing ≡ Q.𝟘
+val-nothing = QL.≤_antisymm _ _ (unfold val computes in tt) (unfold val computes in tt)
+
+-- The least field of view, and half of it
+abbrev pub narrow : ℚ
+narrow = 1 // (2 ^ 191)
+
+narrows : (Q.◌≤◌ (least_normal binary64) narrow) × (Q.◌≤◌ (nat 2) most) × (Q.◌≤◌ Q.𝟘 narrow)
+    × (1 // (2 ^ 190) ≡ Q.◌*◌ (nat 2) narrow)
+narrows =
+    (unfold computes in tt, unfold computes in tt, unfold computes in tt,
+      QL.≤_antisymm _ _ (unfold computes in tt) (unfold computes in tt))
+
+pub half_is : (x : Float) → IsFinite x → T (fits binary64 x)
+    → Q.◌≤◌ (1 // (2 ^ 190)) (val x) → Q.◌≤◌ (val x) (nat 3)
+    → HasVal (half x) (Q.◌*◌ (1 // 2) (val x))
+half_is x finite fit low high =
+    let q = Q.◌*◌ (1 // 2) (val x) in
+    let q_low : Q.◌≤◌ narrow q =
+        Rational.lin (Rational.◌&◌ low narrows.3) (reify Rational.atom) unfold Rational.follows in tt in
+    let q0 : Q.◌≤◌ Q.𝟘 q =
+        Rational.lin (Rational.◌&◌ q_low narrows.2) (reify Rational.atom) unfold Rational.follows in tt in
+    let size : Q.abs q ≡ q = Ord.abs_of_nonneg ℚ_algebra _ q0 in
+    let whole : fl binary64 (Q.◌*◌ (nat 2) q) ≡ Q.◌*◌ (nat 2) (fl binary64 q) =
+        fl_doubled binary64 1 q
+          (Rational.lin (Rational.◌&◌ (Rational.◌&◌ q_low narrows.0) size) (reify Rational.atom)
+            unfold Rational.follows in tt) in
+    let same : Q.◌*◌ (nat 2) q ≡ val x =
+        Rational.ring (reify Rational.atom) unfold Rational.alike in tt in
+    let held : fl binary64 (Q.◌*◌ (nat 2) q) ≡ val x =
+        ap (fl binary64) same ∙ fl-val binary64 x fit finite in
+    let exact : fl binary64 q ≡ q =
+        Rational.lin (Rational.◌&◌ (Rational.◌&◌ whole held) same) (reify Rational.atom)
+          unfold Rational.follows in tt in
+    let c = of_bits binary64 0x3fe0000000000000 in
+    let sum : Q.◌+◌ (Q.◌*◌ (val x) (val c)) (val nothing) ≡ q =
+        Rational.lin (Rational.◌&◌ (Rational.multiple (val x) val-half) val-nothing) (reify Rational.atom)
+          unfold Rational.follows in tt in
+    let (is_finite, value) = mul_add_val binary64 x c nothing finite (unfold computes in tt) (unfold computes in tt)
+          (in_range _
+            (subst (λ z. Q.◌≤◌ (Q.abs z) (nat (2 ^ 1020))) (sym sum)
+              (fits_in q q
+                ( Rational.lin q0 (reify Rational.atom) unfold Rational.follows in tt
+                , Rational.lin q0 (reify Rational.atom) unfold Rational.follows in tt ) q0
+                (Rational.lin (Rational.◌&◌ high narrows.1) (reify Rational.atom)
+                  unfold Rational.follows in tt)))) in
+    (is_finite, value ∙ ap (fl binary64) sum ∙ exact)
+
+-- ---- How large the tangent is
+
+-- c and s are the cosine and the sine of x, which is half of θ, and C is the cosine of θ.
+cosine_above : (x c s C : ℝ) → 𝟘 ≤ x → x ≤ emb (3 // 4) → 𝟙 - ½ * (x * x) ≤ c
+    → s * s + c * c ≡ 𝟙 → C ≡ c * c - s * s → emb (1 // 32) ≤ C
+cosine_above x c s C X small below one is =
+    let square : x * x ≤ emb (9 // 16) =
+        lin (small ✕ X & small) (reify atom) unfold follows in tt in
+    let c_low : emb (23 // 32) ≤ c = lin (below & square) (reify atom) unfold follows in tt in
+    let cc : emb (529 // 1024) ≤ c * c = lin (c_low ✕ c_low & c_low) (reify atom) unfold follows in tt in
+    lin (cc & of_≡ one & of_≡ is) (reify atom) unfold follows in tt
+
+split : (h : ℝ) → h ≡ ½ * h + ½ * h
+split h = RattleFloats.Solve.Real.ring (reify atom) unfold RattleFloats.Solve.Real.alike in tt
+
+halves : (h : ℝ) → 𝟘 ≤ h → h ≤ emb (3 // 2) → (𝟘 ≤ ½ * h) × (½ * h ≤ emb (3 // 4))
+halves h low high =
+    (lin low (reify atom) unfold follows in tt, lin high (reify atom) unfold follows in tt)
+
+above_zero : (C : ℝ) → emb (1 // 32) ≤ C → ¬ (C ≤ 𝟘)
+above_zero C low never = lin (low & never) (reify atom) unfold follows in tt
+
+ratio : (h T C S : ℝ) → 𝟘 ≤ h → T * C ≡ S → emb (1 // 32) ≤ C → C ≤ 𝟙 → S ≤ 𝟙 → emb (1 // 3) * h ≤ S
+    → (C * (emb (1 // 3) * h) ≤ C * T) × (C * T ≤ C * emb (nat 32))
+ratio h T C S H is low high one below =
+    ( lin (of_≡ is & below & high ✕ H) (reify atom) unfold follows in tt
+    , lin (of_≡ is & one & low) (reify atom) unfold follows in tt )
+
+pub tangent_size : (h : ℚ) → 𝟘 ≤ emb h → emb h ≤ emb (3 // 2)
+    → (emb (1 // 3) * emb h ≤ tan h) × (tan h ≤ emb (nat 32))
+tangent_size h low high =
+    let θ = emb h in
+    let x = ½ * θ in
+    let (x_low, x_high) = halves θ low high in
+    let C = cosine_above x (cos x) (sin x) (cos θ) x_low x_high (cos_lower x) (pythagoras x)
+          (ap cos (split θ) ∙ cos-add x x) in
+    let (a, b) = ratio θ (tan h) (cos θ) (sin θ) low (tan-mul-cos_rat h) C (cos_size θ).1 (sin_size θ).1
+          (third-≤-sin θ (low, lin high (reify atom) unfold follows in tt)) in
+    let some = above_zero (cos θ) C in
+    (mul_cancel (cos θ) _ _ some a, mul_cancel (cos θ) _ _ some b)
+
+-- ---- The library's tangent
+
+stable_finite : (x : Float) → ¬ ¬ IsFinite x → IsFinite x
+stable_finite (fin _ _ _) _ = tt
+stable_finite (nan _ _ _) h = absurd (h λ z. z)
+stable_finite (inf _) h = absurd (h λ z. z)
+
+tangent_is : (x t : Float) → IsFinite x → ¬ (val x ≡ Q.𝟘) → Near64 (Elementary.tan x) t
+    → Near64 (near (tan (val x))) t
+tangent_is (fin s zero e) t _ some _ = absurd (some (val-zero s e))
+tangent_is (fin s (suc m) e) t _ _ h = h
+tangent_is (nan _ _ _) t never _ _ = absurd never
+tangent_is (inf _) t never _ _ = absurd never
+
+between : (T a b q : ℝ) → 𝟘 ≤ T → T ≤ emb (nat 32) → a ≤ T
+    → T - (𝟙 * a + 𝟘) ≤ q → q ≤ T + (𝟙 * a + 𝟘) → (𝟘 ≤ q) × (q ≤ emb (nat 64))
+between T a b q T0 T_high A lower upper =
+    ( lin (lower & A) (reify atom) unfold follows in tt
+    , lin (upper & A & T_high) (reify atom) unfold follows in tt )
+
+-- The tangent is far from 0 beside the error that rounding adds there.
+near_share : (T a u t e m : ℝ) → 𝟘 ≤ T → 𝟘 ≤ u → a ≤ T → e ≤ emb (nat 2) * (u * a) + emb (nat 4) * t
+    → t ≤ emb (1 // 1000) * (u * m) → m ≤ T → e ≤ emb (201 // 100) * (u * T)
+near_share T a u t e m T0 U A E small M =
+    lin (E & small & A ✕ U & M ✕ U & T0 ✕ U) (reify atom) unfold follows in tt
+
+tiny_share : emb tiny ≤ emb (1 // 1000) * (emb unit * emb least)
+tiny_share =
+    subst (λ z. emb tiny ≤ z) (rat-mul _ _ ∙ ap (λ z. emb (1 // 1000) * z) (rat-mul _ _))
+      (rat_mono tiny (Q.◌*◌ (1 // 1000) (Q.◌*◌ unit least)) unfold computes in tt)
+
+itself : (T : ℝ) → 𝟘 ≤ T → (neg T ≤ T) × (T ≤ T)
+itself T h = (lin h (reify atom) unfold follows in tt, lin h (reify atom) unfold follows in tt)
+
+pub tangent_near : (x t : Float) → IsFinite x → ¬ (val x ≡ Q.𝟘)
+    → 𝟘 ≤ tan (val x) → emb least ≤ tan (val x) → tan (val x) ≤ emb (nat 32)
+    → Near64 (Elementary.tan x) t
+    → IsFinite t × (abs (real t - tan (val x)) ≤ emb (201 // 100) * (emb unit * tan (val x)))
+unfolding Loosely
+tangent_near x t finite some T0 T_low T_high given =
+    let y = tan (val x) in
+    let promised = tangent_is x t finite some given in
+    let size = abs_le y y (itself y T0).0 (itself y T0).1 in
+    let t_fin : IsFinite t =
+        obtain (stable_finite t) (of64 (near y) t promised) λ (q, beside, _, is).
+          let (low, high) = between y (abs y) 𝟘 (emb q) T0 T_high size beside.0 beside.1 in
+          subst IsFinite is
+            (HasVal-round_rat binary64 q (rat_reflects _ _ low)
+              (QL.≤_trans _ _ _ (rat_reflects _ _ high) unfold computes in tt)).0 in
+    ( t_fin
+    , near_share y (abs y) (emb unit) (emb tiny) _ (emb least) T0 real_unit_nonneg size
+        (close_of_near y t t_fin promised) tiny_share T_low )
